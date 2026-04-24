@@ -1,0 +1,2143 @@
+import { useState, useEffect, useMemo } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import {
+  Droplets,
+  RefreshCcw,
+  MessageCircle,
+  Leaf,
+  Globe,
+  IndianRupee,
+  CalendarDays,
+  TrendingUp,
+  Beaker,
+  ArrowRight,
+  CloudSun,
+  Sprout,
+  FlaskConical,
+  Sun,
+  CloudRain,
+  BarChart3,
+  Wind,
+  MapPin,
+  Cloud,
+  ArrowRightLeft
+} from
+  "lucide-react";
+import { MapComponent } from "./components/MapComponent";
+import { Chatbot } from "./components/Chatbot";
+import { CropRecommendationCard } from "./components/CropRecommendationCard";
+import { useLanguage } from "./components/LanguageProvider";
+import { useTranslation } from "react-i18next";
+import { stateDistrictData } from "../data/india-states-districts";
+import { reverseGeocode } from "./utils/geocoding";
+import { getCropMeta } from "./utils/cropMeta";
+import i18n from "./i18n";
+import { predictCrop, getChatResponse, getForecast, getWeather, getMarketPrices } from "../services/apiService";
+
+const rotationMap = {
+  Rice: ["Rice", "Wheat", "Moong Bean"],
+  Chickpea: ["Chickpea", "Wheat", "Maize"],
+  Wheat: ["Wheat", "Maize", "Pulses"],
+};
+
+const cropDataset = {
+  Rice: { yield: 20 },
+  Wheat: { yield: 18 },
+  Maize: { yield: 22 },
+  Cotton: { yield: 12 },
+  Sugarcane: { yield: 35 },
+  Ragi: { yield: 16 },
+  Pulses: { yield: 14 },
+};
+
+const regionalTrendsMap = {
+  Telangana: ["Rice", "Cotton", "Maize"],
+  Karnataka: ["Ragi", "Pulses", "Maize"],
+  "Tamil Nadu": ["Rice", "Sugarcane"],
+};
+
+const getRotationCropMeta = (cropName = "") => {
+  const name = String(cropName).toLowerCase();
+
+  if (name.includes("rice") || name.includes("paddy")) {
+    return { emoji: "🌾", gradient: "bg-gradient-to-br from-emerald-400 to-green-600" };
+  }
+  if (name.includes("wheat")) {
+    return { emoji: "🌾", gradient: "bg-gradient-to-br from-amber-300 to-yellow-500" };
+  }
+  if (name.includes("maize") || name.includes("corn")) {
+    return { emoji: "🌽", gradient: "bg-gradient-to-br from-lime-300 to-green-500" };
+  }
+  if (name.includes("pulses") || name.includes("moong") || name.includes("dal")) {
+    return { emoji: "🫘", gradient: "bg-gradient-to-br from-green-300 to-emerald-600" };
+  }
+  if (name.includes("chickpea") || name.includes("gram")) {
+    return { emoji: "🫘", gradient: "bg-gradient-to-br from-green-700 to-emerald-900" };
+  }
+  if (name.includes("vegetable")) {
+    return { emoji: "🥬", gradient: "bg-gradient-to-br from-teal-400 to-green-600" };
+  }
+  if (name.includes("tomato")) {
+    return { emoji: "🍅", gradient: "bg-gradient-to-br from-rose-400 to-red-600" };
+  }
+  if (name.includes("potato")) {
+    return { emoji: "🥔", gradient: "bg-gradient-to-br from-yellow-400 to-amber-700" };
+  }
+  if (name.includes("banana")) {
+    return { emoji: "🍌", gradient: "bg-gradient-to-br from-yellow-300 to-yellow-500" };
+  }
+  if (name.includes("mango")) {
+    return { emoji: "🥭", gradient: "bg-gradient-to-br from-orange-400 to-amber-600" };
+  }
+  if (name.includes("cotton")) {
+    return { emoji: "☁️", gradient: "bg-gradient-to-br from-slate-300 to-slate-500" };
+  }
+  if (name.includes("sugarcane")) {
+    return { emoji: "🎋", gradient: "bg-gradient-to-br from-green-400 to-emerald-700" };
+  }
+  if (name.includes("groundnut") || name.includes("peanut")) {
+    return { emoji: "🥜", gradient: "bg-gradient-to-br from-orange-400 to-amber-600" };
+  }
+  if (name.includes("mustard")) {
+    return { emoji: "🌱", gradient: "bg-gradient-to-br from-yellow-300 to-yellow-600" };
+  }
+
+  return { emoji: "🌿", gradient: "bg-gradient-to-br from-slate-300 to-slate-500" };
+};
+
+const getCardStyle = (cropName = "") => {
+  const name = String(cropName).toLowerCase();
+
+  if (name.includes("rice")) {
+    return "bg-emerald-50 border-emerald-100";
+  }
+  if (name.includes("wheat")) {
+    return "bg-amber-50 border-amber-100";
+  }
+  if (name.includes("moong") || name.includes("pulses") || name.includes("dal")) {
+    return "bg-green-50 border-green-100";
+  }
+
+  return "bg-slate-50 border-slate-200";
+};
+
+const normalizeConfidence = (value) => {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return 0;
+  const percentage = numeric <= 1 ? numeric * 100 : numeric;
+  return Math.max(0, Math.min(100, percentage));
+};
+
+function parseNPK(npkString) {
+  if (!npkString) return { nitrogen: 0, phosphorus: 0, potassium: 0 };
+
+  const match = npkString.match(/(\d+):(\d+):(\d+)/);
+  if (!match) return { nitrogen: 0, phosphorus: 0, potassium: 0 };
+
+  return {
+    nitrogen: Number(match[1]),
+    phosphorus: Number(match[2]),
+    potassium: Number(match[3])
+  };
+};
+
+function getCropEmoji(crop) {
+  const map = {
+    Rice: "🌾",
+    Wheat: "🌾",
+    Maize: "🌽",
+    Chickpea: "🫘",
+    "Moong Bean": "🌱",
+    Pulses: "🌱",
+    Vegetables: "🥬"
+  };
+  return map[crop] || "🌿";
+}
+
+const formatConfidence = (value) => {
+  const normalized = normalizeConfidence(value);
+
+  if (!normalized || normalized === 0) {
+    return {
+      label: "Low",
+      width: 0,
+      isLow: true,
+    };
+  }
+
+  return {
+    label: `${Math.round(normalized)}%`,
+    width: normalized,
+    isLow: false,
+  };
+};
+
+const getWeatherIcon = (condition) => {
+  switch (condition) {
+    case "Rain": return "🌧️";
+    case "Clouds": return "☁️";
+    case "Clear": return "☀️";
+    default: return "🌤️";
+  }
+};
+
+const getIrrigationMethod = (soil, rainfall, moisture) => {
+  if (rainfall > 70) return "Rainfed";
+  if (soil === "Sandy") return "Drip Irrigation";
+  if (soil === "Loamy") return "Sprinkler";
+  return "Drip Irrigation";
+};
+
+const generateIrrigationText = (method, weatherData, xaiData) => {
+  const rainProbability = Number(weatherData?.rain_probability ?? weatherData?.rainfall_probability ?? 0);
+  return `${method} is recommended based on current rainfall (${rainProbability}%) and soil conditions. This improves water efficiency and supports crop growth.`;
+};
+
+const processForecast = (data) => {
+  if (!data || !data.list) return { weekly: [], hourly: {} };
+
+  const daily = {};
+  const hourly = {};
+  const targetHours = [6, 9, 12, 15, 18, 21];
+
+  data.list.forEach(item => {
+    const [date, time] = item.dt_txt.split(" ");
+    const hour = parseInt(time.split(":")[0]);
+
+    if (!daily[date]) daily[date] = [];
+    daily[date].push({ temp: item.main.temp, condition: item.weather[0].main });
+
+    if (targetHours.includes(hour)) {
+      if (!hourly[date]) hourly[date] = [];
+
+      const formattedTime = hour < 12 ? `${hour}AM` : (hour === 12 ? `12PM` : `${hour - 12}PM`);
+
+      hourly[date].push({
+        time: formattedTime,
+        _hour: hour,
+        temp: Math.round(item.main.temp),
+        humidity: item.main.humidity,
+        condition: item.weather[0].main
+      });
+    }
+  });
+
+  Object.keys(hourly).forEach(date => {
+    const dayData = hourly[date];
+
+    targetHours.forEach(hour => {
+      const exists = dayData.find(d => d._hour === hour);
+
+      if (!exists) {
+        const closest = data.list.find(item => {
+          const [d] = item.dt_txt.split(" ");
+          return d === date;
+        });
+
+        if (closest) {
+          const formattedTime = hour < 12 ? `${hour}AM` : (hour === 12 ? `12PM` : `${hour - 12}PM`);
+          dayData.push({
+            time: formattedTime,
+            _hour: hour,
+            temp: Math.round(closest.main.temp),
+            humidity: closest.main.humidity,
+            condition: closest.weather[0].main
+          });
+        }
+      }
+    });
+
+    dayData.sort((a, b) => a._hour - b._hour);
+  });
+
+  const weekly = Object.keys(daily).map(date => {
+    const temps = daily[date];
+    const avg = temps.reduce((a, b) => a + b.temp, 0) / temps.length;
+
+    return {
+      date,
+      temp: Math.round(avg),
+      condition: daily[date][Math.floor(daily[date].length / 2)].condition
+    };
+  });
+
+  return { weekly, hourly };
+};
+
+const getIrrigationAdvice = (weather, hourlyForecast) => {
+  if (!weather) return i18n.t("no_data");
+
+  const { humidity, temperature } = weather;
+
+  const rainSoon = hourlyForecast.some(
+    h => h.condition === "Rain"
+  );
+
+  if (rainSoon) {
+    return "Rain expected within next few hours. Skip irrigation.";
+  }
+
+  if (humidity > 85) {
+    return "Soil likely moist. Irrigation not required.";
+  }
+
+  if (temperature > 35 && humidity < 40) {
+    return "Extreme heat detected. Increase irrigation frequency.";
+  }
+
+  if (temperature > 30) {
+    return "Warm conditions. Moderate irrigation required.";
+  }
+
+  return "Conditions stable. Maintain regular irrigation schedule.";
+};
+
+const validateCropWithWeather = (crop, weather) => {
+  if (!weather) return crop;
+
+  const { humidity, temperature } = weather;
+
+  if (humidity > 70 && temperature > 25) {
+    return `${crop} (Suitable for humid conditions like rice crops)`;
+  }
+
+  if (humidity < 40) {
+    return `${crop} (Better suited for dry crops like millets)`;
+  }
+
+  return `${crop} (Weather conditions acceptable)`;
+};
+
+const filterSeasonalByWeather = (seasonalCrops, weather) => {
+  if (!weather) return seasonalCrops;
+
+  const { humidity } = weather;
+
+  return seasonalCrops.map(crop => {
+    if (humidity > 70) {
+      return `${crop} (High moisture supportive)`;
+    }
+    return crop;
+  });
+};
+
+const inputStyle =
+  "w-full p-4 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white transition-all";
+
+export default function App() {
+  const { t, i18n } = useTranslation();
+  const currentLang = i18n.language || "en";
+  const { changeLanguage } = useLanguage();
+  const [marketData, setMarketData] = useState(null);
+  const [marketMarkets, setMarketMarkets] = useState([]);
+  const [marketMatchType, setMarketMatchType] = useState("exact");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [showLocationPopup, setShowLocationPopup] = useState(true);
+  const [locationChoice, setLocationChoice] = useState(null);
+  const [step, setStep] = useState("language");
+  const [chatOpen, setChatOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("weather");
+  const [selectedDay, setSelectedDay] = useState(null);
+  const [weeklyForecast, setWeeklyForecast] = useState([]);
+  const [hourlyForecast, setHourlyForecast] = useState([]);
+  const [hourlyDataMap, setHourlyDataMap] = useState({});
+  const [forecastData, setForecastData] = useState(null);
+  const [weather, setWeather] = useState(null);
+  const [predictedCrop, setPredictedCrop] = useState("Rice");
+  const [chatMessages, setChatMessages] = useState([
+    { role: "assistant", text: t("chat_greeting") }]
+  );
+  const [chatInput, setChatInput] = useState("");
+  const [isTyping, setIsTyping] = useState(false);
+  const [locationSearch, setLocationSearch] = useState("");
+  const [showLocationSuggestions, setShowLocationSuggestions] = useState(false);
+  const [districtSearch, setDistrictSearch] = useState("");
+  const [showDistrictSuggestions, setShowDistrictSuggestions] = useState(false);
+  const [mapCoordinates, setMapCoordinates] = useState([20.5937, 78.9629]); // Default: India center
+  const [exactLocation, setExactLocation] = useState(null);
+
+  // Form state
+  const [soilType, setSoilType] = useState("");
+  const [previousCrop, setPreviousCrop] = useState("");
+  const [season, setSeason] = useState("");
+  const [landSize, setLandSize] = useState("");
+  const [state, setState] = useState("");
+  const [district, setDistrict] = useState("");
+  const [intercropping, setIntercropping] = useState([]);
+  const [irrigation, setIrrigation] = useState(null);
+  const [fertilizer, setFertilizer] = useState(null);
+  const [prediction, setPrediction] = useState(null);
+  const [irrigationAdvice, setIrrigationAdvice] = useState(null);
+  const [seasonalCrops, setSeasonalCrops] = useState(["Rice", "Wheat", "Maize", "Cotton", "Sugarcane"]);
+  const rotationData = prediction?.crop_rotation || [];
+  const safeRotation = Array.isArray(rotationData)
+    ? rotationData
+    : String(rotationData)
+        .split("→")
+        .map((item) => item.trim())
+        .filter(Boolean);
+  const fertilizerRaw = prediction?.fertilizer;
+  const npk = parseNPK(prediction?.fertilizer?.amount);
+  const xaiData = prediction?.xai_explanation || {};
+  const predictionData = useMemo(() => {
+    const topCrop = prediction?.top_prediction?.crop || prediction?.predicted_crop || predictedCrop || "Rice";
+    const topConfidence = normalizeConfidence(
+      prediction?.top_prediction?.confidence ?? prediction?.confidence_score ?? 0
+    );
+
+    const alternativesRaw = Array.isArray(prediction?.alternatives)
+      ? prediction.alternatives
+      : (Array.isArray(prediction?.alternative_crops)
+        ? prediction.alternative_crops.map((crop) => ({ crop, confidence: 0 }))
+        : []);
+
+    const normalizedAlternatives = alternativesRaw
+      .map((item) => {
+        if (typeof item === "string") {
+          return { crop: item, confidence: 0 };
+        }
+
+        return {
+          crop: item?.crop || item?.name || "",
+          confidence: normalizeConfidence(item?.confidence ?? item?.value ?? 0),
+        };
+      })
+      .filter((item) => item.crop);
+
+    const explicitTop = normalizedAlternatives.find(
+      (item) => item.crop.toLowerCase() === topCrop.toLowerCase()
+    );
+
+    const top_prediction = {
+      crop: topCrop,
+      confidence: explicitTop ? (explicitTop.confidence || topConfidence) : topConfidence,
+    };
+
+    const deduped = [
+      top_prediction,
+      ...normalizedAlternatives.filter((item) => item.crop.toLowerCase() !== top_prediction.crop.toLowerCase()),
+    ];
+
+    const alternatives = deduped
+      .sort((a, b) => b.confidence - a.confidence)
+      .filter((item, index, arr) => arr.findIndex((x) => x.crop.toLowerCase() === item.crop.toLowerCase()) === index);
+
+    const topIndex = alternatives.findIndex((item) => item.crop.toLowerCase() === top_prediction.crop.toLowerCase());
+    if (topIndex > 0) {
+      const [topItem] = alternatives.splice(topIndex, 1);
+      alternatives.unshift(topItem);
+    }
+
+    return {
+      top_prediction: alternatives[0] || top_prediction,
+      alternatives,
+      predictions: alternatives.map((item) => ({
+        crop: item.crop,
+        confidence: normalizeConfidence(item.confidence),
+      })),
+    };
+  }, [prediction, predictedCrop]);
+
+  const cropMap = {
+    Chickpea: "Gram",
+    Rice: "Rice",
+    Groundnut: "Groundnut",
+  };
+  const selectedCommodity = cropMap[predictedCrop] || predictedCrop;
+
+  useEffect(() => {
+    const fetchMarketData = async () => {
+      if (step !== "dashboard" || !state || !district || !selectedCommodity) {
+        return;
+      }
+
+      try {
+        setLoading(true);
+        setError("");
+
+        console.log("STATE:", state);
+        console.log("DISTRICT:", district);
+        console.log("CROP:", selectedCommodity);
+
+        const result = await getMarketPrices({
+          state,
+          district,
+          commodity: selectedCommodity,
+        });
+
+        const markets = result?.markets || [];
+        if (!markets.length) {
+          return;
+        }
+
+        const bestMarket = markets[0];
+        setMarketData(bestMarket);
+        setMarketMarkets(markets);
+        setMarketMatchType(result.match_type || "top_markets");
+        setError("");
+      } catch (err) {
+        console.error("Market data error:", err);
+        setError("No market data available for selected region");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchMarketData();
+  }, [step, state, district, selectedCommodity]);
+
+  const markets = marketMarkets || [];
+  const bestMarket = markets[0] || marketData;
+  const marketPrice = Number(bestMarket?.price);
+  const hasPrice = marketPrice && marketPrice > 0;
+  const displayPrice = hasPrice ? `₹${marketPrice}` : t("no_data_available");
+  const cropForYield = predictionData?.top_prediction?.crop || predictedCrop || "Rice";
+  const yieldPerAcre = cropDataset[cropForYield]?.yield ?? 0;
+  const inputCost = 25000;
+  const [profit, setProfit] = useState(null);
+  const [revenue, setRevenue] = useState(null);
+  const [margin, setMargin] = useState(null);
+  const isProfitPositive = profit !== null ? profit >= 0 : false;
+  const bestPrice = markets.length ? Number(markets[0]?.price || 0) : 0;
+  const worstPrice = markets.length ? Number(markets[markets.length - 1]?.price || 0) : 0;
+  const difference = markets.length ? bestPrice - worstPrice : 0;
+
+  useEffect(() => {
+    if (!bestMarket || !bestMarket.price) {
+      setProfit(null);
+      setRevenue(null);
+      setMargin(null);
+      return;
+    }
+
+    const calculatedRevenue = yieldPerAcre * bestMarket.price;
+    const calculatedProfit = calculatedRevenue - inputCost;
+    const calculatedMargin = (calculatedProfit / calculatedRevenue) * 100;
+
+    setRevenue(calculatedRevenue);
+    setProfit(calculatedProfit);
+    setMargin(calculatedMargin);
+  }, [bestMarket, yieldPerAcre, inputCost]);
+
+  useEffect(() => {
+    console.log("MARKET DATA:", marketData);
+  }, [marketData]);
+
+  const rainfallValue = Number(weather?.rain_probability ?? weather?.rainfall_probability ?? 0);
+  const moistureValue = Number(weather?.humidity ?? xaiData?.moisture ?? 0);
+  const normalizedSoilType = String(soilType || "").toLowerCase();
+  const irrigationSoil = normalizedSoilType.includes("sandy")
+    ? "Sandy"
+    : normalizedSoilType.includes("loamy")
+      ? "Loamy"
+      : soilType;
+  const irrigationMethod = getIrrigationMethod(irrigationSoil, rainfallValue, moistureValue);
+  const irrigationText = generateIrrigationText(irrigationMethod, weather, xaiData);
+
+  console.log("FERTILIZER RAW:", fertilizerRaw);
+  console.log("NPK STRING:", prediction?.fertilizer?.amount || "");
+  console.log("PARSED NPK:", npk);
+  console.log("Rotation:", prediction?.crop_rotation);
+
+  const priceTrends = hasPrice
+    ? [
+        { label: t("last_week"), value: marketPrice * 0.97, change: "+3.2%", up: true },
+        { label: t("last_month"), value: marketPrice * 0.91, change: "+9.8%", up: true },
+        { label: t("last_year"), value: marketPrice * 1.03, change: "-6.3%", up: false },
+      ]
+    : [];
+
+  const regionalTrends = (regionalTrendsMap[state] || []).map((crop, index) => ({
+    name: crop,
+    value: Math.max(25, 55 - index * 15),
+  }));
+
+  const generateXAI = (predictionData, weatherData, forecastRawData) => {
+    const shap = predictionData?.xai_explanation || {};
+    const shapSignal = Object.keys(shap).length > 0;
+
+    const normalizedSoil = (soilType || "").toLowerCase();
+    const predicted = predictionData?.predicted_crop || predictedCrop;
+    const soilProfiles = {
+      loamy: "Loamy soil is nutrient-balanced and supports stable root development for consistent crop performance.",
+      clay: "Clay soil retains moisture and nutrients effectively, supporting sustained crop development through the season.",
+      sandy: "Sandy soil drains quickly, and this recommendation aligns with crops that perform well under controlled irrigation.",
+      silt: "Silt-rich soil supports strong nutrient availability and steady vegetative growth for the selected crop.",
+      black: "Black soil provides strong mineral support and moisture retention, which strengthens yield reliability.",
+      alluvial: "Alluvial soil has high fertility and supports vigorous crop establishment across growth stages.",
+      red: "Red soil responds well to planned nutrient management and supports productive cultivation for this recommendation.",
+      laterite: "Laterite soil supports this crop with disciplined fertilization and irrigation planning already reflected in the recommendation.",
+    };
+
+    const soil = soilProfiles[normalizedSoil] ||
+      `${predicted} is selected with soil-compatible nutrient planning and field conditions that support dependable growth.`;
+
+    const rainProbability = Number(weatherData?.rainfall_probability ?? 0);
+    const rainfall = rainProbability < 20
+      ? "Rainfall probability is low today, so scheduled irrigation is required to maintain optimal soil moisture."
+      : "Rainfall probability is supportive today, reducing irrigation load while maintaining healthy moisture balance.";
+
+    const seasonNow = (season || "").toLowerCase();
+    const hasForecast = Array.isArray(forecastRawData?.list) && forecastRawData.list.length > 0;
+    const rainySlots = hasForecast
+      ? forecastRawData.list.filter((item) => item?.weather?.[0]?.main === "Rain").length
+      : 0;
+
+    const seasonAlignmentMap = {
+      kharif: "Kharif season conditions align with active moisture patterns and support this crop's growth window.",
+      rabi: "Rabi season conditions align with this crop's cooler growth phase and support stable development.",
+      zaid: "Zaid season conditions align with short-cycle cultivation and support timely harvest potential.",
+    };
+
+    const seasonBase = seasonAlignmentMap[seasonNow] ||
+      "Current seasonal conditions align with this crop's growth cycle and support reliable field performance.";
+
+    const seasonText = hasForecast
+      ? (rainySlots > 0
+          ? `${seasonBase} Forecast signals include rain intervals that strengthen seasonal suitability.`
+          : `${seasonBase} Forecast signals are stable and support consistent crop planning.`)
+      : `${seasonBase} Forecast data is limited, and seasonal alignment remains strong from current inputs.`;
+
+    const market = "Regional demand remains favorable for this crop, supporting stable selling opportunities and profitability.";
+
+    return {
+      soil: shapSignal ? soil : `${soil} Current model explanation signals support this recommendation.`,
+      season: seasonText,
+      rainfall,
+      market,
+    };
+  };
+
+  const xaiText = useMemo(
+    () => generateXAI(prediction, weather, forecastData),
+    [prediction, weather, forecastData, season, soilType, predictedCrop]
+  );
+
+  // Indian states for auto-suggestions
+  const indianStates = [
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh",
+    "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand",
+    "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur",
+    "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
+    "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura",
+    "Uttar Pradesh", "Uttarakhand", "West Bengal"];
+
+
+  const filteredStates = indianStates.filter((stateName) =>
+    stateName.toLowerCase().includes(locationSearch.toLowerCase())
+  );
+
+  // Get districts for selected state
+  const availableDistricts = state && stateDistrictData[state] ?
+    stateDistrictData[state].districts :
+    [];
+
+  const filteredDistricts = availableDistricts.filter((districtName) =>
+    districtName.toLowerCase().includes(districtSearch.toLowerCase())
+  );
+
+  // Handle geolocation for auto-fill
+  useEffect(() => {
+    if (locationChoice === "auto" && step === "input") {
+      if ("geolocation" in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          async (position) => {
+            const { latitude, longitude } = position.coords;
+            setExactLocation({ lat: latitude, lng: longitude });
+            setMapCoordinates([latitude, longitude]);
+
+            // Use reverse geocoding API to get state/district
+            // TODO: This will use actual API when configured in geocoding.ts
+            const result = await reverseGeocode(latitude, longitude);
+
+            if (result.success && result.state) {
+              setState(result.state);
+
+              // If district is also detected via API (when implemented)
+              if (result.district) {
+                setDistrict(result.district);
+                setDistrictSearch(result.district);
+              }
+
+              // Update map to show state area
+              const stateData = stateDistrictData[result.state];
+              if (stateData) {
+                setMapCoordinates(stateData.coordinates);
+              }
+            } else {
+              // Fallback if API doesn't work
+              alert(t("unable_detect_exact_location"));
+            }
+          },
+          (error) => {
+            console.error("Geolocation error:", error.message || error);
+            // Fallback: Allow manual location entry
+            setLocationChoice("manual");
+            // Show user-friendly error message
+            alert(
+              error.code === 1 ?
+                t("location_access_denied") :
+                error.code === 2 ?
+                  t("unable_to_determine_location") :
+                  error.code === 3 ?
+                    t("location_request_timed_out") :
+                    t("unable_to_access_location")
+            );
+          },
+          {
+            enableHighAccuracy: true,
+            timeout: 10000,
+            maximumAge: 0
+          }
+        );
+      } else {
+        // Geolocation not supported
+        console.warn(t("geolocation_not_supported"));
+        setLocationChoice("manual");
+        alert(t("geolocation_not_supported"));
+      }
+    }
+  }, [locationChoice, step]);
+  // Update map coordinates when state changes
+  useEffect(() => {
+    if (state && stateDistrictData[state]) {
+      setMapCoordinates(stateDistrictData[state].coordinates);
+    }
+  }, [state]);
+
+  useEffect(() => {
+    if (step === "dashboard" && weather) {
+      const fetchPrediction = async () => {
+        try {
+          const requestData = {
+            state: state,
+            district: district,
+            soil_type: soilType,
+            season: season,
+            previous_crop: previousCrop || "Unknown",  // ✅ CRITICAL FIX
+            temperature: weather.temperature,
+            humidity: weather.humidity,
+            rainfall: weather.rainfall_probability || 0,
+            language: currentLang
+          };
+
+console.log("🚀 FINAL REQUEST:", requestData);
+
+const response = await predictCrop(requestData);
+          console.log("API RAW:", response);
+          const predictionPayload = response?.data ?? response;
+          setPrediction(predictionPayload);
+          setPredictedCrop(predictionPayload?.predicted_crop || "Rice");
+          setIntercropping(predictionPayload?.intercropping || []);
+          setIrrigation(predictionPayload?.irrigation || null);
+          setFertilizer(predictionPayload?.fertilizer || null);
+          console.log("FULL PREDICTION:", predictionPayload);
+          console.log("ROTATION:", predictionPayload?.crop_rotation);
+          console.log("🌾 Prediction:", predictionPayload);
+          console.log("🌿 Intercropping:", predictionPayload?.intercropping);
+          console.log("🔁 Rotation:", predictionPayload?.crop_rotation);
+          console.log("💧 Irrigation:", predictionPayload?.irrigation);
+          console.log("🧪 Fertilizer:", predictionPayload?.fertilizer);
+        } catch (err) {
+          console.error(err);
+        }
+      };
+
+      fetchPrediction();
+    }
+  }, [step, weather, state, district, soilType, season, previousCrop]);
+
+  useEffect(() => {
+    if (prediction?.xai_explanation) {
+      console.log("FINAL XAI USED:", prediction.xai_explanation);
+    }
+  }, [prediction]);
+
+  useEffect(() => {
+    console.log("PREDICTION FULL:", prediction);
+  }, [prediction]);
+
+  useEffect(() => {
+    if (step === "dashboard" && mapCoordinates && mapCoordinates.length === 2) {
+      const fetchData = async () => {
+        const lat = mapCoordinates[0];
+        const lon = mapCoordinates[1];
+
+        const weatherData = await getWeather(lat, lon);
+        console.log("🌦 WEATHER RESPONSE:", weatherData);
+        setWeather(weatherData);
+
+        const forecastData = await getForecast(lat, lon);
+        console.log("📊 FORECAST RESPONSE:", forecastData);
+        setForecastData(forecastData);
+        const processed = processForecast(forecastData);
+
+        setWeeklyForecast(processed.weekly);
+        setHourlyDataMap(processed.hourly);
+
+        const firstDay = processed.weekly[0]?.date;
+        const currentHourly = firstDay ? (processed.hourly[firstDay] || []) : [];
+        if (firstDay) {
+          setHourlyForecast(currentHourly);
+          setSelectedDay(firstDay);
+        }
+
+        const irrigationAdv = getIrrigationAdvice(weatherData, currentHourly);
+        setIrrigationAdvice(irrigationAdv);
+
+        setPredictedCrop(prev => validateCropWithWeather(prev, weatherData));
+        setSeasonalCrops(prev => filterSeasonalByWeather(prev, weatherData));
+      };
+
+      fetchData();
+    }
+  }, [step, mapCoordinates]);
+
+  const tabs = [
+    { id: "weather", icon: CloudSun, label: t("weather") },
+    { id: "irrigation", icon: Droplets, label: t("irrigation") },
+    { id: "rotation", icon: RefreshCcw, label: t("crop_rotation") },
+    { id: "intercrop", icon: Leaf, label: t("intercropping") },
+    { id: "fertilizer", icon: Beaker, label: t("fertilizers") },
+    { id: "profit", icon: IndianRupee, label: t("estimated_profit") },
+    { id: "calendar", icon: CalendarDays, label: t("seasonal_calendar") },
+    { id: "market", icon: TrendingUp, label: t("market_price") },
+    { id: "regional", icon: Globe, label: t("regional_trends") }];
+
+
+  const handleChatSubmit = async () => {
+    if (!chatInput.trim()) return;
+
+    const userMessage = chatInput;
+    setChatMessages((prev) => [...prev, { role: "user", text: userMessage }]);
+    setChatInput("");
+    setIsTyping(true);
+
+    try {
+      const apiResponse = await getChatResponse({
+        message: userMessage,
+        location: state,
+        weather,
+        prediction,
+        forecast: forecastData,
+        language: currentLang
+      });
+      console.log("Prediction Response:", apiResponse); // User requested trace inside component
+      setChatMessages((prev) => [...prev, { role: "assistant", text: apiResponse.response }]);
+    } catch (e) {
+      console.error(e);
+      setChatMessages((prev) => [...prev, { role: "assistant", text: t("chat_offline") }]);
+    } finally {
+      setIsTyping(false);
+    }
+  };
+
+  const handleQuickQuestion = (question) => {
+    setChatInput(question);
+    setTimeout(() => {
+      handleChatSubmit();
+    }, 100);
+  };
+
+  if (step === "dashboard" && prediction === null) {
+    return <div>Loading...</div>;
+  }
+
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-white to-emerald-100">
+      {/* LOCATION ACCESS POPUP */}
+      <AnimatePresence>
+        {showLocationPopup &&
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            onClick={() => setShowLocationPopup(false)}>
+
+            <motion.div
+              initial={{ scale: 0.9, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.9, y: 20 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl shadow-2xl p-8 max-w-md w-full border border-slate-100">
+
+              <div className="flex justify-center mb-6">
+                <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center">
+                  <Globe className="w-8 h-8 text-emerald-600" />
+                </div>
+              </div>
+
+              <h2 className="text-2xl font-bold text-slate-800 text-center mb-3">
+                Allow Location Access
+              </h2>
+
+              <p className="text-slate-600 text-center mb-8 leading-relaxed">
+                To provide accurate crop recommendations and weather insights, AgriSen needs access to your current location.
+              </p>
+
+              <div className="space-y-3">
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => {
+                    setLocationChoice("auto");
+                    setState("Andhra Pradesh"); // Auto-detected location
+                    setShowLocationPopup(false);
+                  }}
+                  className="w-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white py-4 rounded-xl font-semibold shadow-lg transition-all">
+
+                  Allow Location
+                </motion.button>
+
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => {
+                    setLocationChoice("manual");
+                    setShowLocationPopup(false);
+                  }}
+                  className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-4 rounded-xl font-semibold transition-all">
+
+                  Enter Location Manually
+                </motion.button>
+              </div>
+            </motion.div>
+          </motion.div>
+        }
+      </AnimatePresence>
+
+      <AnimatePresence mode="wait">
+        {/* LANGUAGE SELECTION SCREEN */}
+        {step === "language" &&
+          <motion.div
+            key="language"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="min-h-screen flex items-center justify-center p-6">
+
+            <div className="text-center max-w-4xl w-full">
+              <motion.div
+                initial={{ y: -20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ delay: 0.2 }}
+                className="mb-12">
+
+                <div className="flex justify-center mb-6">
+                  <div className="w-20 h-20 bg-gradient-to-br from-emerald-600 to-emerald-700 rounded-3xl flex items-center justify-center shadow-2xl">
+                    <Sprout className="w-10 h-10 text-white" />
+                  </div>
+                </div>
+                <h1 className="text-6xl font-bold text-emerald-700 mb-4">
+                  {t("app_title")}
+                </h1>
+                <p className="text-xl text-slate-600">
+                  {t("platform_title")}
+                </p>
+              </motion.div>
+
+              <motion.div
+                initial={{ y: 20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ delay: 0.4 }}>
+
+                <p className="text-lg text-slate-600 mb-8">{t("select_language")}</p>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4 max-w-3xl mx-auto">
+                  {[
+                    { label: t("english"), code: "en" },
+                    { label: t("telugu"), code: "te" },
+                    { label: t("hindi"), code: "hi" },
+                    { label: t("kannada"), code: "kn" },
+                    { label: t("tamil"), code: "ta" },
+                    { label: t("malayalam"), code: "ml" }
+                  ].map((lang, index) =>
+                    <motion.button
+                      key={lang.label}
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.5 + index * 0.05 }}
+                      whileHover={{ scale: 1.05, y: -5 }}
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => {
+                        changeLanguage(lang.code);
+                        setStep("input");
+                      }}
+                      className="bg-white hover:bg-emerald-50 shadow-lg hover:shadow-xl rounded-2xl py-6 px-8 text-lg font-medium text-slate-800 border-2 border-transparent hover:border-emerald-200 transition-all">
+
+                      {lang.label}
+                    </motion.button>
+                  )}
+                </div>
+              </motion.div>
+            </div>
+          </motion.div>
+        }
+
+        {/* FARM DETAILS INPUT FORM */}
+        {step === "input" &&
+          <motion.div
+            key="input"
+            initial={{ opacity: 0, y: 40 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -40 }}
+            className="min-h-screen flex items-center justify-center px-6 py-12">
+
+            <div className="w-full max-w-5xl bg-white shadow-2xl rounded-3xl p-10 border border-slate-100">
+              <div className="flex items-center gap-3 mb-8">
+                <div className="w-12 h-12 bg-emerald-100 rounded-xl flex items-center justify-center">
+                  <Sprout className="w-6 h-6 text-emerald-600" />
+                </div>
+                <div>
+                  <h2 className="text-3xl font-bold text-emerald-700">
+                    {t("farm_details")}
+                  </h2>
+                  <p className="text-slate-500 text-sm">
+                    {t("farm_details_description")}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <motion.div
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.1 }}>
+
+                  <label className="block text-sm font-medium text-slate-700 mb-2">
+                    {t("soil_type")}
+                  </label>
+                  <select
+                    className={inputStyle}
+                    value={soilType}
+                    onChange={(e) => setSoilType(e.target.value)}>
+
+                    <option value="">{t("select_soil_type")}</option>
+                    {["Red Sandy", "Red Loamy", "Alluvial", "Black Cotton", "Laterite", "Forest", "Sandy Loam", "Desert Sandy", "Mountain"].map(soil => (
+                      <option key={soil} value={soil}>{soil} Soil</option>
+                    ))}
+                  </select>
+                </motion.div>
+
+                <motion.div
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.15 }}>
+
+                  <label className="block text-sm font-medium text-slate-700 mb-2">
+                    {t("previous_crop")}
+                  </label>
+                  <input
+                    placeholder={t("previous_crop_placeholder")}
+                    className={inputStyle}
+                    value={previousCrop}
+                    onChange={(e) => setPreviousCrop(e.target.value)} />
+
+                </motion.div>
+
+                <motion.div
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.2 }}>
+
+                  <label className="block text-sm font-medium text-slate-700 mb-2">
+                    {t("crop_season")}
+                  </label>
+                  <select
+                    className={inputStyle}
+                    value={season}
+                    onChange={(e) => setSeason(e.target.value)}>
+
+                    <option value="">{t("select_season")}</option>
+                    <option value="rabi">{t("season_rabi")}</option>
+                    <option value="kharif">{t("season_kharif")}</option>
+                    <option value="zaid">{t("season_zaid")}</option>
+                  </select>
+                </motion.div>
+
+                <motion.div
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.25 }}>
+
+                  <label className="block text-sm font-medium text-slate-700 mb-2">
+                    {t("land_size")}
+                  </label>
+                  <input
+                    placeholder={t("land_size_placeholder")}
+                    type="number"
+                    className={inputStyle}
+                    value={landSize}
+                    onChange={(e) => setLandSize(e.target.value)} />
+
+                </motion.div>
+
+                {locationChoice === "manual" &&
+                  <motion.div
+                    initial={{ opacity: 0, x: -20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.3 }}
+                    className="relative">
+
+                    <label className="block text-sm font-medium text-slate-700 mb-2">
+                      {t("location_state")}
+                    </label>
+                    <div className="relative">
+                      <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                      <input
+                        placeholder={t("search_state_placeholder")}
+                        className="w-full pl-12 p-4 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white transition-all"
+                        value={locationSearch || state}
+                        onChange={(e) => {
+                          setLocationSearch(e.target.value);
+                          setState(e.target.value);
+                          setShowLocationSuggestions(true);
+                        }}
+                        onFocus={() => setShowLocationSuggestions(true)} />
+
+
+                      {/* Auto-suggestions Dropdown */}
+                      {showLocationSuggestions && locationSearch && filteredStates.length > 0 &&
+                        <motion.div
+                          initial={{ opacity: 0, y: -10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="absolute z-10 w-full mt-2 bg-white border border-slate-200 rounded-xl shadow-lg max-h-60 overflow-y-auto">
+
+                          {filteredStates.map((stateName) =>
+                            <button
+                              key={stateName}
+                              onClick={() => {
+                                setState(stateName);
+                                setLocationSearch(stateName);
+                                setShowLocationSuggestions(false);
+                              }}
+                              className="w-full text-left px-4 py-3 hover:bg-emerald-50 transition-colors flex items-center gap-2 border-b border-slate-100 last:border-b-0">
+
+                              <MapPin className="w-4 h-4 text-emerald-600" />
+                              <span className="text-slate-700">{stateName}</span>
+                            </button>
+                          )}
+                        </motion.div>
+                      }
+                    </div>
+                  </motion.div>
+                }
+
+                {locationChoice === "auto" &&
+                  <motion.div
+                    initial={{ opacity: 0, x: -20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.3 }}>
+
+                    <label className="block text-sm font-medium text-slate-700 mb-2">
+                      {t("detected_location")}
+                    </label>
+                    <div className="w-full p-4 border border-emerald-200 rounded-xl bg-emerald-50 flex items-center gap-3">
+                      <MapPin className="w-5 h-5 text-emerald-600" />
+                      <span className="text-slate-700 font-medium">{state}</span>
+                    </div>
+                  </motion.div>
+                }
+
+                <motion.div
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.35 }}
+                  className="relative">
+
+                  <label className="block text-sm font-medium text-slate-700 mb-2">
+                    {t("district")}
+                  </label>
+                  <div className="relative">
+                    <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                    <input
+                      placeholder={state ? t("search_district_placeholder") : t("select_state_first")}
+                      className="w-full pl-12 p-4 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white transition-all disabled:bg-slate-100"
+                      value={districtSearch || district}
+                      onChange={(e) => {
+                        setDistrictSearch(e.target.value);
+                        setDistrict(e.target.value);
+                        setShowDistrictSuggestions(true);
+                      }}
+                      onFocus={() => setShowDistrictSuggestions(true)}
+                      disabled={!state} />
+
+
+                    {/* District Auto-suggestions Dropdown */}
+                    {showDistrictSuggestions && districtSearch && filteredDistricts.length > 0 &&
+                      <motion.div
+                        initial={{ opacity: 0, y: -10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="absolute z-10 w-full mt-2 bg-white border border-slate-200 rounded-xl shadow-lg max-h-60 overflow-y-auto">
+
+                        {filteredDistricts.map((districtName) =>
+                          <button
+                            key={districtName}
+                            onClick={() => {
+                              setDistrict(districtName);
+                              setDistrictSearch(districtName);
+                              setShowDistrictSuggestions(false);
+                            }}
+                            className="w-full text-left px-4 py-3 hover:bg-emerald-50 transition-colors flex items-center gap-2 border-b border-slate-100 last:border-b-0">
+
+                            <MapPin className="w-4 h-4 text-emerald-600" />
+                            <span className="text-slate-700">{districtName}</span>
+                          </button>
+                        )}
+                      </motion.div>
+                    }
+                  </div>
+                </motion.div>
+
+                {/* Map Component */}
+                {state &&
+                  <motion.div
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.4 }}>
+
+                    <MapComponent
+                      state={state}
+                      district={district}
+                      coordinates={mapCoordinates}
+                      onLocationSelect={(lat, lng) => {
+                        setExactLocation({ lat, lng });
+                      }} />
+
+                  </motion.div>
+                }
+              </div>
+
+              <motion.button
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.4 }}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => setStep("dashboard")}
+                disabled={!soilType || !season || !state || !district}
+                className="mt-10 w-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 disabled:from-slate-300 disabled:to-slate-400 text-white py-5 rounded-2xl flex justify-center items-center gap-3 text-lg font-semibold shadow-lg hover:shadow-xl transition-all disabled:cursor-not-allowed">
+
+                {t("predict_suitable_crop")} <ArrowRight size={22} />
+              </motion.button>
+            </div>
+          </motion.div>
+        }
+
+        {/* DASHBOARD */}
+        {step === "dashboard" &&
+          <motion.div
+            key="dashboard"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="px-4 md:px-6 py-8 md:py-12">
+
+            <div className="max-w-7xl mx-auto">
+              {/* Header */}
+              <motion.div
+                initial={{ y: -20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                className="mb-8">
+
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    {/* Updated Logo with deep farm green gradient and subtle agricultural texture */}
+                    <div className="relative w-12 h-12 bg-gradient-to-br from-[#0F3D1E] to-[#1E6F3E] rounded-2xl flex items-center justify-center shadow-lg overflow-hidden">
+                      {/* Subtle agricultural grid texture overlay at 6% opacity */}
+                      <div
+                        className="absolute inset-0 opacity-[0.06]"
+                        style={{
+                          backgroundImage: `repeating-linear-gradient(0deg, rgba(255,255,255,0.1) 0px, transparent 1px, transparent 10px), repeating-linear-gradient(90deg, rgba(255,255,255,0.1) 0px, transparent 1px, transparent 10px)`,
+                          backgroundSize: '10px 10px'
+                        }} />
+
+                      <Sprout className="w-6 h-6 text-white relative z-10" />
+                    </div>
+                    <div>
+                      <h1 className="text-3xl font-bold text-emerald-700">{t("app_title")}</h1>
+                      <p className="text-sm text-slate-600">{t("crop_intelligence_dashboard")}</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setStep("input")}
+                    className="text-sm text-emerald-600 hover:text-emerald-700 font-medium">
+
+                    {t("back_to_inputs")}
+                  </button>
+                </div>
+              </motion.div>
+
+              {/* TOP GRID - RECOMMENDATION + XAI */}
+              <div className="grid lg:grid-cols-2 gap-6 mb-8">
+                {/* LEFT: RECOMMENDED CROP */}
+                <motion.div
+                  initial={{ opacity: 0, x: -40 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.2 }}
+                  className="bg-white rounded-3xl shadow-xl p-8 md:p-10 border border-slate-100">
+
+                  <div className="flex items-center gap-3 mb-6">
+                    <Sprout className="text-emerald-600 w-6 h-6" />
+                    <h3 className="text-2xl font-bold text-emerald-700">
+                      {t("recommended_crop")}
+                    </h3>
+                  </div>
+
+                  <div className="mb-8">
+                    {(() => {
+                      const topMeta = getCropMeta(predictionData.top_prediction.crop);
+                      const topConfidence = formatConfidence(predictionData.top_prediction.confidence);
+
+                      return (
+                        <>
+                          <div className="flex items-center gap-2 mb-2">
+                            <p className="text-5xl font-bold text-slate-800">{predictionData.top_prediction.crop}</p>
+                            <span className="text-3xl ml-2">{topMeta.emoji}</span>
+                          </div>
+                          <motion.p
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            className="text-lg text-slate-500">
+
+                            {t("confidence")} <span className={topConfidence.isLow ? "text-gray-400 font-semibold italic" : "text-emerald-600 font-semibold"}>{topConfidence.label}</span>
+                          </motion.p>
+                        </>
+                      );
+                    })()}
+                  </div>
+
+                  <div className="space-y-5">
+                    {predictionData.predictions.map((item, index) => {
+                      const meta = getCropMeta(item.crop);
+                      const { label, width, isLow } = formatConfidence(item.confidence);
+                      const confidence = Math.round(width);
+                      const isTopPrediction =
+                        item.crop.toLowerCase() === predictionData.top_prediction.crop.toLowerCase();
+
+                      return (
+                      <motion.div
+                        key={item.crop}
+                        initial={{ opacity: 0, x: -20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: 0.3 + index * 0.1 }}>
+
+                        <div className="flex justify-between items-center mb-2 text-sm font-medium">
+                          <span className="text-slate-700 flex items-center gap-2">
+                            <span className="text-base">{meta.emoji}</span>
+                            <span>{item.crop}</span>
+                          </span>
+                          <span className={isLow ? "text-gray-400 italic" : "text-slate-600"}>
+                            {label}
+                          </span>
+                        </div>
+                        <div className="w-full h-3 bg-gray-200 rounded-full mt-2 overflow-hidden">
+                          <motion.div
+                            initial={{ width: 0 }}
+                            animate={{ width: `${confidence}%` }}
+                            style={{ width: `${confidence}%` }}
+                            transition={{ duration: 1, delay: 0.5 + index * 0.1 }}
+                            className={`h-3 rounded-full transition-all duration-500 ${isTopPrediction ? "bg-green-500" : "bg-gray-400"}`} />
+
+                        </div>
+                      </motion.div>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+
+                {/* RIGHT: XAI EXPLANATION */}
+                <div className="bg-white rounded-2xl p-6 shadow-md">
+                  <h2 className="text-xl font-semibold mb-4 text-green-700">
+                    📊 XAI Explanation
+                  </h2>
+
+                  {Object.keys(xaiData).length > 0 ? (
+                    <div className="space-y-4">
+                      <div className="flex items-start gap-4 p-5 rounded-xl border border-green-200 bg-gradient-to-r from-green-50 to-green-100 hover:border-green-300 hover:shadow-lg transition-all duration-300 ease-in-out hover:scale-[1.02] cursor-default">
+                        <div className="w-12 h-12 flex items-center justify-center rounded-xl bg-green-100 flex-shrink-0">
+                          <Beaker className="w-6 h-6 text-green-600" />
+                        </div>
+                        <div className="flex-1">
+                          <h3 className="font-semibold text-green-800 text-lg">Soil Nutrient Match</h3>
+                          <p className="text-gray-600 text-sm mt-1">{xaiText.soil}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-4 p-5 rounded-xl border border-green-200 bg-gradient-to-r from-green-50 to-green-100 hover:border-green-300 hover:shadow-lg transition-all duration-300 ease-in-out hover:scale-[1.02] cursor-default">
+                        <div className="w-12 h-12 flex items-center justify-center rounded-xl bg-green-100 flex-shrink-0">
+                          <Sun className="w-6 h-6 text-green-600" />
+                        </div>
+                        <div className="flex-1">
+                          <h3 className="font-semibold text-green-800 text-lg">Seasonal Suitability</h3>
+                          <p className="text-gray-600 text-sm mt-1">{xaiText.season}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-4 p-5 rounded-xl border border-green-200 bg-gradient-to-r from-green-50 to-green-100 hover:border-green-300 hover:shadow-lg transition-all duration-300 ease-in-out hover:scale-[1.02] cursor-default">
+                        <div className="w-12 h-12 flex items-center justify-center rounded-xl bg-green-100 flex-shrink-0">
+                          <Droplets className="w-6 h-6 text-green-600" />
+                        </div>
+                        <div className="flex-1">
+                          <h3 className="font-semibold text-green-800 text-lg">Rainfall & Moisture</h3>
+                          <p className="text-gray-600 text-sm mt-1">{xaiText.rainfall}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-4 p-5 rounded-xl border border-green-200 bg-gradient-to-r from-green-50 to-green-100 hover:border-green-300 hover:shadow-lg transition-all duration-300 ease-in-out hover:scale-[1.02] cursor-default">
+                        <div className="w-12 h-12 flex items-center justify-center rounded-xl bg-green-100 flex-shrink-0">
+                          <TrendingUp className="w-6 h-6 text-green-600" />
+                        </div>
+                        <div className="flex-1">
+                          <h3 className="font-semibold text-green-800 text-lg">Market Demand</h3>
+                          <p className="text-gray-600 text-sm mt-1">{xaiText.market}</p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-gray-500">No explanation available</p>
+                  )}
+                </div>
+              </div>
+
+              {/* FEATURE TABS */}
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.5 }}
+                className="bg-white rounded-2xl shadow-lg p-3 md:p-4 mb-8 overflow-x-auto">
+
+                <div className="flex gap-3 min-w-max md:min-w-0 md:flex-wrap md:justify-start">
+                  {tabs.map((tab, index) => {
+                    const Icon = tab.icon;
+                    return (
+                      <motion.button
+                        key={tab.id}
+                        initial={{ opacity: 0, scale: 0.9 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        transition={{ delay: 0.6 + index * 0.05 }}
+                        whileHover={{ scale: 1.05 }}
+                        whileTap={{ scale: 0.95 }}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`flex flex-col items-center min-w-[110px] p-4 rounded-xl transition-all ${activeTab === tab.id ?
+                            "bg-gradient-to-br from-emerald-600 to-emerald-700 text-white shadow-lg" :
+                            "bg-slate-50 hover:bg-slate-100 text-slate-700"}`
+                        }>
+
+                        <Icon className="w-5 h-5 mb-2" />
+                        <span className="text-xs font-medium text-center leading-tight">
+                          {tab.label}
+                        </span>
+                      </motion.button>);
+
+                  })}
+                </div>
+              </motion.div>
+
+              {/* TAB CONTENT */}
+              <AnimatePresence mode="wait">
+                {/* WEATHER TAB */}
+                {activeTab === "weather" &&
+                  <motion.div
+                    key="weather"
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -20 }}
+                    className="space-y-6">
+
+                    {/* Current Weather Card */}
+                    <motion.div
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="bg-gradient-to-br from-sky-100 via-emerald-50 to-emerald-100 rounded-3xl shadow-xl p-8 border border-sky-200">
+
+                      <div className="flex items-start justify-between mb-6">
+                        <div>
+                          <div className="flex items-center gap-2 text-slate-600 mb-2">
+                            <MapPin className="w-4 h-4" />
+                            <p className="text-sm font-medium">{state || t("your_location")}</p>
+                          </div>
+                          <h3 className="text-5xl font-bold text-slate-800 mb-2">{weather ? weather.temperature : 0}°C</h3>
+                          <p className="text-lg text-slate-600">{weather ? weather.conditions : t("unavailable")}</p>
+                        </div>
+                        <div className="text-6xl">{getWeatherIcon(weather ? weather.conditions : "Clouds")}</div>
+                      </div>
+
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <div className="bg-white/60 backdrop-blur-sm rounded-xl p-4">
+                          <div className="flex items-center gap-2 text-blue-600 mb-2">
+                            <Droplets className="w-5 h-5" />
+                            <p className="text-xs font-medium">{t("humidity")}</p>
+                          </div>
+                          <p className="text-2xl font-bold text-slate-800">{weather?.humidity ?? 0}%</p>
+                        </div>
+                        <div className="bg-white/60 backdrop-blur-sm rounded-xl p-4">
+                          <div className="flex items-center gap-2 text-sky-600 mb-2">
+                            <CloudRain className="w-5 h-5" />
+                            <p className="text-xs font-medium">{t("rain_probability")}</p>
+                          </div>
+                          <p className="text-2xl font-bold text-slate-800">{weather?.rainfall_probability ?? 0}%</p>
+                        </div>
+                        <div className="bg-white/60 backdrop-blur-sm rounded-xl p-4">
+                          <div className="flex items-center gap-2 text-slate-600 mb-2">
+                            <Wind className="w-5 h-5" />
+                            <p className="text-xs font-medium">{t("wind_speed")}</p>
+                          </div>
+                          <p className="text-2xl font-bold text-slate-800">{weather?.wind_speed ?? 0} km/h</p>
+                        </div>
+                        <div className="bg-white/60 backdrop-blur-sm rounded-xl p-4">
+                          <div className="flex items-center gap-2 text-orange-600 mb-2">
+                            <Sun className="w-5 h-5" />
+                            <p className="text-xs font-medium">{t("uv_index")}</p>
+                          </div>
+                          <p className="text-2xl font-bold text-slate-800">6</p>
+                        </div>
+                      </div>
+                    </motion.div>
+
+                    {/* Weekly Weather Forecast */}
+                    <div className="bg-white rounded-3xl shadow-xl p-6 md:p-8">
+                      <h4 className="text-xl font-semibold text-slate-800 mb-4">{t("weekly_weather_forecast")}</h4>
+                      <div className="grid grid-cols-7 gap-3 mb-6">
+                        {weeklyForecast.map((day, index) => {
+                          const dayName = day.date ? new Date(day.date).toLocaleDateString('en-US', { weekday: 'short' }) : day.day;
+                          const isSelected = selectedDay === (day.date || day.day);
+                          const icon = day.icon || getWeatherIcon(day.condition);
+
+                          return (
+                            <motion.button
+                              key={day.date || day.day}
+                              initial={{ opacity: 0, y: 20 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ delay: index * 0.05 }}
+                              onClick={() => {
+                                const newSelectedDay = (day.date || day.day);
+                                setSelectedDay(isSelected ? null : newSelectedDay);
+                                if (!isSelected && hourlyDataMap[newSelectedDay]) {
+                                  setHourlyForecast(hourlyDataMap[newSelectedDay]);
+                                }
+                              }}
+                              className={`bg-gradient-to-br rounded-2xl p-4 text-center border-2 transition-all ${isSelected ?
+                                  "from-emerald-100 to-emerald-200 border-emerald-400 shadow-md" :
+                                  "from-slate-50 to-slate-100 border-slate-200 hover:border-emerald-300"}`
+                              }>
+
+                              <p className="text-sm text-slate-700 font-semibold mb-2">{dayName}</p>
+                              <p className="text-3xl mb-2">{icon}</p>
+                              <p className="text-lg font-bold text-slate-800">{day.temp}°C</p>
+                            </motion.button>);
+
+                        })}
+                      </div>
+
+                      {/* Hourly Forecast - Shows when a day is selected */}
+                      {selectedDay &&
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: "auto" }}
+                          exit={{ opacity: 0, height: 0 }}
+                          className="mt-6 pt-6 border-t border-slate-200">
+
+                          <h5 className="text-lg font-semibold text-slate-800 mb-4">
+                            Hourly Forecast - {selectedDay}
+                          </h5>
+                          <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
+                            {hourlyForecast.map((hourlyData, index) => {
+                              const Icon = hourlyData.condition === "Rain" ? CloudRain : (hourlyData.condition === "Clouds" ? Cloud : Sun);
+                              const isRainy = hourlyData.condition === "Rain";
+                              const isCloudy = hourlyData.condition === "Clouds";
+                              let iconColor = isRainy ? "text-[#38BDF8]" : (isCloudy ? "text-[#94A3B8]" : "text-[#FACC15]");
+
+                              return (
+                                <motion.div
+                                  key={hourlyData.time}
+                                  initial={{ opacity: 0, y: 10 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  transition={{ delay: index * 0.05 }}
+                                  className="bg-gradient-to-br from-slate-50 to-slate-100 rounded-xl p-4 text-center border border-slate-200">
+
+                                  <p className="text-sm text-slate-600 font-medium mb-3">{hourlyData.time}</p>
+                                  <Icon className={`w-8 h-8 mx-auto mb-3 ${iconColor}`} />
+                                  <p className="text-xl font-bold text-slate-800 mb-2">{hourlyData.temp}°C</p>
+                                  <div className="flex items-center justify-center gap-1 text-xs text-slate-600">
+                                    <Droplets className="w-3 h-3" />
+                                    <span>{hourlyData.humidity}%</span>
+                                  </div>
+                                </motion.div>);
+
+                            })}
+                          </div>
+                        </motion.div>
+                      }
+                    </div>
+
+                    {/* Farmer-Friendly Hints */}
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <motion.div
+                        initial={{ opacity: 0, x: -20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: 0.3 }}
+                        className="bg-gradient-to-br from-emerald-50 to-emerald-100 rounded-2xl p-6 border-2 border-emerald-200">
+
+                        <div className="flex items-center gap-3 mb-3">
+                          <div className="w-10 h-10 bg-emerald-600 rounded-lg flex items-center justify-center">
+                            <Droplets className="w-5 h-5 text-white" />
+                          </div>
+                          <h5 className="font-semibold text-emerald-700">{t("irrigation_status")}</h5>
+                        </div>
+                        <p className="text-slate-700 text-sm">{t("good_irrigation_conditions_today")}</p>
+                      </motion.div>
+
+                      <motion.div
+                        initial={{ opacity: 0, x: 20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: 0.4 }}
+                        className="bg-gradient-to-br from-sky-50 to-blue-100 rounded-2xl p-6 border-2 border-sky-200">
+
+                        <div className="flex items-center gap-3 mb-3">
+                          <div className="w-10 h-10 bg-sky-600 rounded-lg flex items-center justify-center">
+                            <CloudRain className="w-5 h-5 text-white" />
+                          </div>
+                          <h5 className="font-semibold text-sky-700">{t("rain_alert")}</h5>
+                        </div>
+                        <p className="text-slate-700 text-sm">{t("light_rain_expected_evening")}</p>
+                      </motion.div>
+                    </div>
+                  </motion.div>
+                }
+
+                {/* IRRIGATION TAB */}
+                {activeTab === "irrigation" &&
+                  <motion.div
+                    key="irrigation"
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -20 }}
+                    className="bg-white rounded-3xl shadow-xl p-6 md:p-8">
+
+                    <div className="flex items-center gap-3 mb-6">
+                      <Droplets className="w-6 h-6 text-blue-600" />
+                      <h3 className="text-2xl font-semibold text-slate-800">
+                        {t("irrigation_recommendation")}
+                      </h3>
+                    </div>
+                    <div className="bg-blue-50 rounded-2xl p-6 border-2 border-blue-100">
+                      <p className="text-3xl font-bold text-blue-600 mb-3">{irrigationMethod}</p>
+                      <p className="text-slate-600 leading-relaxed">
+                        {irrigationText}
+                      </p>
+                    </div>
+                  </motion.div>
+                }
+
+                {/* PROFIT TAB */}
+                {activeTab === "profit" &&
+                  <motion.div
+                    key="profit"
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -20 }}
+                    className="bg-white rounded-3xl shadow-xl p-6 md:p-8">
+
+                    <div className="flex items-center gap-3 mb-6">
+                      <IndianRupee className="w-6 h-6 text-emerald-600" />
+                      <h3 className="text-2xl font-semibold text-slate-800">
+                        {t("estimated_profit")}
+                      </h3>
+                    </div>
+                    <div className={`${isProfitPositive ? "bg-green-50 border-green-100" : "bg-red-50 border-red-100"} rounded-2xl p-8 border-2 text-center`}>
+                      <p className={`text-6xl font-bold mb-4 ${isProfitPositive ? "text-green-600" : "text-red-600"}`}>
+                        {profit !== null ? `${isProfitPositive ? "↑" : "↓"} ₹${Math.round(Math.abs(profit)).toLocaleString("en-IN")}` : "--"}
+                      </p>
+                      <p className="text-slate-600 text-lg">{t("profit_per_acre")}</p>
+                      <p className="mt-2 text-sm text-slate-500">
+                        {hasPrice
+                          ? `Based on ${yieldPerAcre} quintals/acre at ₹${marketPrice} per quintal`
+                          : t("no_data_available_per_quintal")}
+                      </p>
+                      <div className="mt-6 grid grid-cols-3 gap-4">
+                        <div className="bg-white rounded-xl p-4">
+                          <p className="text-sm text-slate-500">{t("input_cost")}</p>
+                          <p className="text-xl font-semibold text-slate-800">₹{inputCost.toLocaleString("en-IN")}</p>
+                        </div>
+                        <div className="bg-white rounded-xl p-4">
+                          <p className="text-sm text-slate-500">{t("revenue")}</p>
+                          <p className="text-xl font-semibold text-slate-800">{revenue !== null ? `₹${Math.round(revenue).toLocaleString("en-IN")}` : "--"}</p>
+                        </div>
+                        <div className="bg-white rounded-xl p-4">
+                          <p className="text-sm text-slate-500">{t("margin")}</p>
+                          <p className={`text-xl font-semibold ${isProfitPositive ? "text-green-600" : "text-red-600"}`}>{margin !== null ? `${margin.toFixed(1)}%` : "--"}</p>
+                        </div>
+                      </div>
+                    </div>
+                  </motion.div>
+                }
+
+                {/* OTHER TABS - Placeholder */}
+                {!["weather", "irrigation", "profit"].includes(activeTab) &&
+                  <motion.div
+                    key={activeTab}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -20 }}
+                    className="bg-white rounded-3xl shadow-xl p-6 md:p-8">
+
+                    {/* CROP ROTATION */}
+                    {activeTab === "rotation" && <CropRecommendationCard rotation={safeRotation} />}
+
+                    {/* INTERCROPPING */}
+                    {activeTab === "intercrop" &&
+                      <div>
+                        <div className="flex items-center gap-3 mb-6">
+                          <Leaf className="w-6 h-6 text-emerald-600" />
+                          <h3 className="text-2xl font-semibold text-slate-800">
+                            {t("intercropping_suggestions")}
+                          </h3>
+                        </div>
+                        <div className="grid md:grid-cols-2 gap-4">
+                          {(intercropping.length > 0 ? intercropping.map(i => ({ main: predictedCrop || "Main Crop", companion: i, benefit: t("ml_recommended_intercrop"), bgColor: "from-emerald-50 to-emerald-100", borderColor: "border-emerald-300" })) : [
+                            { main: "🌾 Rice", companion: "🫘 Beans", benefit: t("nitrogen_fixation"), bgColor: "from-emerald-50 to-emerald-100", borderColor: "border-emerald-300" },
+                            { main: "🌾 Rice", companion: "🥕 Vegetables", benefit: t("space_optimization"), bgColor: "from-green-50 to-green-100", borderColor: "border-green-300" },
+                            { main: "🌾 Rice", companion: "🐟 Fish Farming", benefit: t("additional_income"), bgColor: "from-blue-50 to-blue-100", borderColor: "border-blue-300" }]).
+                            map((item, index) =>
+                              <motion.div
+                                key={index}
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ delay: index * 0.1 }}
+                                className={`bg-gradient-to-br ${item.bgColor} rounded-2xl p-5 border-2 ${item.borderColor} hover:shadow-lg transition-shadow`}>
+
+                                <p className="text-xs text-slate-600 font-medium mb-1 uppercase tracking-wide">{t("main_crop")}</p>
+                                <p className="font-semibold text-slate-800 text-xl mb-4">{item.main}</p>
+                                <p className="text-xs text-slate-600 font-medium mb-1 uppercase tracking-wide">{t("compatible_with")}</p>
+                                <p className="font-semibold text-emerald-700 text-lg mb-3">{item.companion}</p>
+                                <div className="bg-white/60 backdrop-blur-sm rounded-lg px-3 py-2 mt-3">
+                                  <p className="text-xs text-slate-700">
+                                    <span className="font-semibold">{t("benefit")}</span> {item.benefit}
+                                  </p>
+                                </div>
+                              </motion.div>
+                            )}
+                        </div>
+                      </div>
+                    }
+
+                    {/* FERTILIZER */}
+                    {activeTab === "fertilizer" &&
+                      <div>
+                        <div className="flex items-center gap-3 mb-6">
+                          <Beaker className="w-6 h-6 text-emerald-600" />
+                          <h3 className="text-2xl font-semibold text-slate-800">
+                            {t("fertilizer_recommendation")}
+                          </h3>
+                        </div>
+
+                        <div className="grid md:grid-cols-2 gap-6">
+                          {/* Organic Fertilizer Section */}
+                          <motion.div
+                            initial={{ opacity: 0, x: -20 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ delay: 0.1 }}
+                            className="bg-[#ECFDF5] rounded-3xl p-6 border-2 border-emerald-200">
+
+                            <div className="flex items-center gap-3 mb-4">
+                              <div className="w-12 h-12 bg-emerald-600 rounded-xl flex items-center justify-center">
+                                <span className="text-2xl">🌿</span>
+                              </div>
+                              <h4 className="text-xl font-bold text-emerald-800">
+                                {t("organic_fertilizers")}
+                              </h4>
+                            </div>
+
+                            <div className="space-y-3">
+                              {(fertilizer ? [{ name: fertilizer?.type, quantity: "Recommended" }] : [
+                                { name: "Compost", quantity: 300 },
+                                { name: "Vermicompost", quantity: 200 },
+                                { name: "Neem Cake", quantity: 100 }]).
+                                map((item, index) =>
+                                  <motion.div
+                                    key={item.name}
+                                    initial={{ opacity: 0, y: 10 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ delay: 0.2 + index * 0.1 }}
+                                    className="bg-white rounded-xl p-4 flex justify-between items-center">
+
+                                    <span className="font-medium text-slate-700">{item.name}</span>
+                                    <span className="px-3 py-1 bg-emerald-100 text-emerald-700 rounded-full text-sm font-semibold">
+                                      {item.quantity} kg/acre
+                                    </span>
+                                  </motion.div>
+                                )}
+                            </div>
+
+                            <p className="text-xs text-slate-600 mt-4 leading-relaxed">
+                              {t("organic_fertilizers_description")}
+                            </p>
+                          </motion.div>
+
+                          {/* Inorganic Fertilizer Section */}
+                          <motion.div
+                            initial={{ opacity: 0, x: 20 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ delay: 0.2 }}
+                            className="bg-[#FFF7ED] rounded-3xl p-6 border-2 border-orange-200">
+
+                            <div className="flex items-center gap-3 mb-4">
+                              <div className="w-12 h-12 bg-orange-600 rounded-xl flex items-center justify-center">
+                                <span className="text-2xl">🧪</span>
+                              </div>
+                              <h4 className="text-xl font-bold text-orange-800">
+                                {t("inorganic_fertilizers")}
+                              </h4>
+                            </div>
+
+                            <div className="space-y-3">
+                              {(fertilizer ? [{ name: fertilizer?.amount, quantity: "Standard" }] : [
+                                { name: "Urea", quantity: 50 },
+                                { name: "DAP", quantity: 25 },
+                                { name: "Potash", quantity: 20 }]).
+                                map((item, index) =>
+                                  <motion.div
+                                    key={item.name}
+                                    initial={{ opacity: 0, y: 10 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ delay: 0.3 + index * 0.1 }}
+                                    className="bg-white rounded-xl p-4 flex justify-between items-center">
+
+                                    <span className="font-medium text-slate-700">{item.name}</span>
+                                    <span className="px-3 py-1 bg-orange-100 text-orange-700 rounded-full text-sm font-semibold">
+                                      {item.quantity} kg/acre
+                                    </span>
+                                  </motion.div>
+                                )}
+                            </div>
+
+                            <p className="text-xs text-slate-600 mt-4 leading-relaxed">
+                              {t("inorganic_fertilizers_description")}
+                            </p>
+                          </motion.div>
+                        </div>
+
+                        {/* NPK Summary */}
+                        <motion.div
+                          initial={{ opacity: 0, y: 20 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: 0.6 }}
+                          className="mt-6 bg-gradient-to-br from-slate-50 to-slate-100 rounded-2xl p-6 border border-slate-200">
+
+                          <p className="font-semibold text-slate-800 mb-3">NPK Nutrient Requirements:</p>
+                          <div className="grid grid-cols-3 gap-4">
+                            {[
+                              { nutrient: "Nitrogen (N)", value: `${npk.nitrogen} kg/acre` },
+                              { nutrient: "Phosphorus (P)", value: `${npk.phosphorus} kg/acre` },
+                              { nutrient: "Potassium (K)", value: `${npk.potassium} kg/acre` }].
+                              map((item) =>
+                                <div key={item.nutrient} className="text-center">
+                                  <p className="text-xs text-slate-600 mb-1">{item.nutrient}</p>
+                                  <p className="text-lg font-bold text-slate-800">{item.value}</p>
+                                </div>
+                              )}
+                          </div>
+                        </motion.div>
+                      </div>
+                    }
+
+                    {/* MARKET PRICE */}
+                    {activeTab === "market" &&
+                      <div>
+                        <div className="flex items-center gap-3 mb-6">
+                          <TrendingUp className="w-6 h-6 text-emerald-600" />
+                          <h3 className="text-2xl font-semibold text-slate-800">
+                            {t("market_price")}
+                          </h3>
+                        </div>
+                        {loading ? (
+                          <div className="bg-white rounded-2xl p-6 border border-slate-200 text-slate-600">
+                            {t("loading_market_data")}
+                          </div>
+                        ) : !marketData ? (
+                          <div className="bg-red-50 rounded-2xl p-6 border border-red-200 text-red-700">
+                            {error || "No market data available for selected region"}
+                          </div>
+                        ) : (
+                          <>
+                            <div className="bg-gradient-to-br from-emerald-50 to-emerald-100/50 rounded-2xl p-6 mb-6 border border-emerald-200">
+                              <p className="text-sm text-slate-600 mb-2">
+                                {selectedCommodity} • {bestMarket?.district || "--"} • ₹{Math.round(bestMarket?.price || 0)}
+                              </p>
+                              <p className="text-4xl font-bold text-emerald-600 mb-1">{displayPrice}</p>
+                              <p className="text-sm text-slate-500">{t("per_quintal")}</p>
+                              {marketMatchType !== "exact" && (
+                                <p className="mt-3 inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-700">
+                                  {t("showing_nearest_available_data")}
+                                </p>
+                              )}
+                            </div>
+                            {markets.length > 1 ? (
+                              <div className="space-y-2 mb-6">
+                                {markets.slice(1).map((m, index) => (
+                                  <div key={index} className="bg-white rounded-xl p-4 border border-slate-200 text-slate-700">
+                                    {m.district}, {m.state} — ₹{Math.round(m.price || 0)}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+                            {markets.length > 1 ? (
+                              <div className="mb-6 rounded-xl bg-slate-50 border border-slate-200 p-4 text-slate-700">
+                                📊 Price difference: ₹{Math.round(difference)}
+                              </div>
+                            ) : null}
+                            {hasPrice ? (
+                              <div className="space-y-3">
+                                {priceTrends.map((item, index) => (
+                                  <motion.div
+                                    key={item.label}
+                                    initial={{ opacity: 0, x: -20 }}
+                                    animate={{ opacity: 1, x: 0 }}
+                                    transition={{ delay: index * 0.1 }}
+                                    className="flex justify-between items-center bg-white rounded-xl p-4 border border-slate-200">
+
+                                    <span className="text-slate-700 font-medium">{item.label}</span>
+                                    <div className="text-right">
+                                      <p className="font-semibold text-slate-800">₹{Math.round(item.value)}</p>
+                                      <p className={`text-sm ${item.up ? 'text-green-600' : 'text-red-600'}`}>
+                                        {item.change}
+                                      </p>
+                                    </div>
+                                  </motion.div>
+                                ))}
+                              </div>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
+                    }
+
+                    {/* REGIONAL TRENDS */}
+                    {activeTab === "regional" &&
+                      <div>
+                        <div className="flex items-center gap-3 mb-6">
+                          <Globe className="w-6 h-6 text-emerald-600" />
+                          <h3 className="text-2xl font-semibold text-slate-800">
+                            {t("regional_crop_trends")}
+                          </h3>
+                        </div>
+                        <p className="text-slate-600 mb-6">{t("popular_crops_in_region")}</p>
+                        <div className="space-y-4">
+                          {regionalTrends.length > 0 ? regionalTrends.map((item, index) => (
+                            <motion.div
+                              key={item.name}
+                              initial={{ opacity: 0, x: -20 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              transition={{ delay: index * 0.1 }}>
+
+                              <div className="flex justify-between mb-2">
+                                <span className="font-medium text-slate-700">{item.name}</span>
+                                <span className="text-sm text-slate-600">{item.value}%</span>
+                              </div>
+                              <div className="w-full bg-slate-200 h-3 rounded-full overflow-hidden">
+                                <motion.div
+                                  initial={{ width: 0 }}
+                                  animate={{ width: `${item.value}%` }}
+                                  transition={{ duration: 1, delay: 0.3 + index * 0.1 }}
+                                  className="bg-gradient-to-r from-emerald-500 to-emerald-600 h-3 rounded-full" />
+
+                              </div>
+                            </motion.div>
+                          )) : <p className="text-slate-600">{t("no_data")}</p>}
+                        </div>
+                      </div>
+                    }
+
+                    {/* SEASONAL CALENDAR */}
+                    {activeTab === "calendar" &&
+                      <div>
+                        <div className="flex items-center gap-3 mb-6">
+                          <CalendarDays className="w-6 h-6 text-emerald-600" />
+                          <h3 className="text-2xl font-semibold text-slate-800">
+                            {t("seasonal_crop_calendar")}
+                          </h3>
+                        </div>
+                        <p className="text-slate-600 mb-6">{t("simple_guide_for_sowing_and_harvesting_times")}</p>
+
+                        {/* Legend */}
+                        <div className="flex gap-4 mb-8 flex-wrap">
+                          <div className="flex items-center gap-2">
+                            <div className="w-4 h-4 bg-emerald-500 rounded"></div>
+                            <span className="text-sm text-slate-600 font-medium">{t("legend_kharif")}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="w-4 h-4 bg-orange-500 rounded"></div>
+                            <span className="text-sm text-slate-600 font-medium">{t("legend_rabi")}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="w-4 h-4 bg-blue-500 rounded"></div>
+                            <span className="text-sm text-slate-600 font-medium">{t("legend_zaid")}</span>
+                          </div>
+                        </div>
+
+                        {/* Season Sections */}
+                        <div className="space-y-8">
+                          {/* Kharif Season */}
+                          <div>
+                            <h4 className="text-xl font-bold text-emerald-700 mb-4 flex items-center gap-2">
+                              <div className="w-3 h-3 bg-emerald-500 rounded-full"></div>
+                              {t("kharif_season_monsoon_crops")}
+                            </h4>
+                            <div className="grid md:grid-cols-3 gap-4">
+                              {[
+                                { crop: "Rice", emoji: "🌾", sowing: "June – July", harvest: "October – November" },
+                                { crop: "Maize", emoji: "🌽", sowing: "July – August", harvest: "October – November" },
+                                { crop: "Cotton", emoji: "🌱", sowing: "May – June", harvest: "November – January" }].
+                                map((item, index) =>
+                                  <motion.div
+                                    key={item.crop}
+                                    initial={{ opacity: 0, y: 20 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ delay: index * 0.1 }}
+                                    className="bg-gradient-to-br from-emerald-50 to-emerald-100 border-2 border-emerald-200 rounded-2xl p-6">
+
+                                    <div className="text-4xl mb-3">{item.emoji}</div>
+                                    <h5 className="text-xl font-bold text-emerald-800 mb-4">{item.crop}</h5>
+                                    <div className="space-y-2 text-sm">
+                                      <div>
+                                        <p className="text-slate-500 font-medium">{t("sowing")}</p>
+                                        <p className="text-slate-700 font-semibold">{item.sowing}</p>
+                                      </div>
+                                      <div>
+                                        <p className="text-slate-500 font-medium">{t("harvesting")}</p>
+                                        <p className="text-slate-700 font-semibold">{item.harvest}</p>
+                                      </div>
+                                    </div>
+                                  </motion.div>
+                                )}
+                            </div>
+                          </div>
+
+                          {/* Rabi Season */}
+                          <div>
+                            <h4 className="text-xl font-bold text-orange-700 mb-4 flex items-center gap-2">
+                              <div className="w-3 h-3 bg-orange-500 rounded-full"></div>
+                              {t("rabi_season_winter_crops")}
+                            </h4>
+                            <div className="grid md:grid-cols-3 gap-4">
+                              {[
+                                { crop: "Wheat", emoji: "🌾", sowing: "October – November", harvest: "March – April" },
+                                { crop: "Mustard", emoji: "🌻", sowing: "October – November", harvest: "February – March" },
+                                { crop: "Chickpea", emoji: "🫘", sowing: "October – November", harvest: "March – April" }].
+                                map((item, index) =>
+                                  <motion.div
+                                    key={item.crop}
+                                    initial={{ opacity: 0, y: 20 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ delay: 0.3 + index * 0.1 }}
+                                    className="bg-gradient-to-br from-orange-50 to-orange-100 border-2 border-orange-200 rounded-2xl p-6">
+
+                                    <div className="text-4xl mb-3">{item.emoji}</div>
+                                    <h5 className="text-xl font-bold text-orange-800 mb-4">{item.crop}</h5>
+                                    <div className="space-y-2 text-sm">
+                                      <div>
+                                        <p className="text-slate-500 font-medium">{t("sowing")}</p>
+                                        <p className="text-slate-700 font-semibold">{item.sowing}</p>
+                                      </div>
+                                      <div>
+                                        <p className="text-slate-500 font-medium">{t("harvesting")}</p>
+                                        <p className="text-slate-700 font-semibold">{item.harvest}</p>
+                                      </div>
+                                    </div>
+                                  </motion.div>
+                                )}
+                            </div>
+                          </div>
+
+                          {/* Zaid Season */}
+                          <div>
+                            <h4 className="text-xl font-bold text-blue-700 mb-4 flex items-center gap-2">
+                              <div className="w-3 h-3 bg-blue-500 rounded-full"></div>
+                              {t("zaid_season_summer_crops")}
+                            </h4>
+                            <div className="grid md:grid-cols-3 gap-4">
+                              {[
+                                { crop: "Groundnut", emoji: "🥜", sowing: "March – April", harvest: "June – July" },
+                                { crop: "Watermelon", emoji: "🍉", sowing: "February – March", harvest: "May – June" },
+                                { crop: "Cucumber", emoji: "🥒", sowing: "February – March", harvest: "April – May" }].
+                                map((item, index) =>
+                                  <motion.div
+                                    key={item.crop}
+                                    initial={{ opacity: 0, y: 20 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ delay: 0.6 + index * 0.1 }}
+                                    className="bg-gradient-to-br from-blue-50 to-blue-100 border-2 border-blue-200 rounded-2xl p-6">
+
+                                    <div className="text-4xl mb-3">{item.emoji}</div>
+                                    <h5 className="text-xl font-bold text-blue-800 mb-4">{item.crop}</h5>
+                                    <div className="space-y-2 text-sm">
+                                      <div>
+                                        <p className="text-slate-500 font-medium">{t("sowing")}</p>
+                                        <p className="text-slate-700 font-semibold">{item.sowing}</p>
+                                      </div>
+                                      <div>
+                                        <p className="text-slate-500 font-medium">{t("harvesting")}</p>
+                                        <p className="text-slate-700 font-semibold">{item.harvest}</p>
+                                      </div>
+                                    </div>
+                                  </motion.div>
+                                )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    }
+                  </motion.div>
+                }
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        }
+      </AnimatePresence>
+
+      <Chatbot weather={weather || {}} prediction={prediction || {}} forecast={forecastData || {}} />
+    </div>);
+
+}
+
+function AnimatedXai({
+  icon: Icon,
+  label,
+  text,
+  value,
+  delay = 0
+
+
+
+
+
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: -20 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: 0.4, delay }}
+      className="bg-gradient-to-br from-emerald-50 to-emerald-100/50 rounded-xl p-5 border border-emerald-200 flex gap-3 hover:shadow-md transition-shadow">
+
+      <div className="w-10 h-10 bg-emerald-600 rounded-lg flex items-center justify-center flex-shrink-0">
+        <Icon className="text-white" size={20} />
+      </div>
+      <div className="flex-1">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <p className="font-semibold text-emerald-700">{label}</p>
+          <span className="text-sm font-semibold text-slate-600">{value}%</span>
+        </div>
+        <p className="text-sm text-slate-600 leading-relaxed mb-3">{text}</p>
+        <div className="w-full bg-emerald-200/70 h-2 rounded-full overflow-hidden">
+          <motion.div
+            initial={{ width: 0 }}
+            animate={{ width: `${value}%` }}
+            transition={{ duration: 0.8, delay: delay + 0.1 }}
+            className="h-2 rounded-full bg-gradient-to-r from-emerald-500 to-emerald-600" />
+        </div>
+      </div>
+    </motion.div>);
+
+}

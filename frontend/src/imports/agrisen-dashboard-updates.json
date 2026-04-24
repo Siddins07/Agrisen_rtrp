@@ -1,0 +1,208 @@
+You are modifying an existing AgriTech dashboard UI called **AgriSen**.
+
+⚠️ IMPORTANT GLOBAL RULE
+Do NOT change:
+
+• Layout structure
+• Card sizes
+• Grid systems
+• Spacing or padding
+• Typography
+• Dashboard structure
+• Feature tab positions
+• Chatbot UI
+
+Only modify the specific components described below and apply **subtle color grading improvements** to match the agricultural theme.
+
+---
+
+1️⃣ LOGO UPDATE
+
+Replace the current logo with the provided **AgriSen wheat emblem logo**.
+
+Logo container styling:
+
+Use a background that blends with the AgriSen theme.
+
+Suggested gradient:
+
+Deep farm green gradient
+
+#0F3D1E → #1E6F3E
+
+Add a subtle agricultural grid or leaf texture at very low opacity (5–8%).
+
+Ensure:
+
+• Logo remains centered
+• Same size as current design
+• Sharp contrast against background.
+
+---
+
+2️⃣ WEATHER SECTION UPDATE
+
+Change the title:
+
+Daily Forecast → **Weekly Weather Forecast**
+
+Display **7-day forecast cards**.
+
+Days:
+Mon, Tue, Wed, Thu, Fri, Sat, Sun.
+
+When a user clicks a day card:
+
+Show **Hourly Forecast panel BELOW the weekly forecast cards**.
+
+Rules:
+
+• No horizontal scrolling
+• Use grid layout
+• Display 6 hourly blocks
+
+Example: 6AM | 9AM | 12PM | 3PM | 6PM | 9PM
+
+Each block shows:
+
+• Weather icon
+• Temperature
+• Humidity
+
+Weather icons should follow color grading:
+
+Sunny → warm yellow (#FACC15)
+Cloudy → soft grey (#94A3B8)
+Rainy → cool blue (#38BDF8)
+
+Maintain original card design.
+
+---
+
+3️⃣ CROP ROTATION SECTION
+
+Add **visual crop symbols or emojis** for recommended crops.
+
+Examples:
+
+🌾 Rice
+🌽 Maize
+🌱 Pulses
+🥬 Vegetables
+
+Display a **cyclic crop rotation visualization**.
+
+Example format:
+
+Rice → Pulses → Vegetables → Rice
+
+Use circular arrows forming a loop.
+
+Style:
+
+Icons arranged in a circular flow.
+
+Color grading:
+
+Rice → warm golden tone
+Pulses → light green
+Vegetables → darker leaf green.
+
+Keep the same crop rotation card size.
+
+---
+
+4️⃣ FERTILIZER SECTION UPDATE
+
+Split the fertilizer recommendations into two subsections inside the existing card.
+
+Section 1
+Organic Fertilizer Recommendations
+
+Examples:
+
+• Compost
+• Vermicompost
+• Neem Cake
+
+Icon:
+
+🌿 Organic
+
+Color theme:
+
+Light green background (#ECFDF5).
+
+Section 2
+Inorganic Fertilizer Recommendations
+
+Examples:
+
+• Urea
+• DAP
+• Potash
+
+Icon:
+
+🧪 Inorganic
+
+Color theme:
+
+Light amber background (#FFF7ED).
+
+Measurement rule:
+
+All quantities must be displayed as:
+
+kg per acre
+
+Example:
+
+Urea – 50 kg/acre
+DAP – 25 kg/acre
+Compost – 300 kg/acre
+
+Use small tags for fertilizer quantities.
+
+---
+
+5️⃣ COLOR GRADING RULES
+
+Only apply color adjustments to enhance clarity.
+
+Do not change the core emerald theme.
+
+Suggested palette:
+
+Primary Green
+#16A34A
+
+Soft Background Green
+#ECFDF5
+
+Accent Yellow (sun/weather icons)
+#FACC15
+
+Rain/Water Blue
+#38BDF8
+
+Neutral Slate
+#64748B
+
+Ensure colors remain soft and readable.
+
+---
+
+FINAL RESULT
+
+The interface must remain structurally identical to the original AgriSen dashboard.
+
+Only the following should change:
+
+• Logo replaced and styled
+• Weather converted to weekly forecast with hourly expansion
+• Crop rotation visualized with cyclic crop icons
+• Fertilizer section split into organic and inorganic with kg/acre units
+• Minor color grading applied for clarity.
+
+Maintain the clean AgriTech SaaS aesthetic.

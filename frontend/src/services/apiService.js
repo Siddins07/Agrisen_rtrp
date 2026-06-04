@@ -29,7 +29,7 @@ export const predictCrop = async (data) => {
 export const getChatResponse = async (data) => {
   try {
     console.log("API CALL →", "/chat/chat", data);
-    const response = await api.post('/chat/chat', data, { timeout: 12000 });
+    const response = await api.post('/chat/chat', data);
     return response.data;
   } catch (error) {
     console.error('API Error (Chat):', error);
@@ -71,20 +71,24 @@ export const getForecast = async (lat, lon) => {
   }
 };
 
-export const getMarketPrices = async ({ state, district, commodity }) => {
+export const getMarketPrices = async ({ state, district, commodity, land_size }) => {
   try {
-    console.log("API CALL →", "/market-price", { state, district, commodity });
+    console.log("API CALL →", "/market-price", { state, district, commodity, land_size });
     const response = await api.post('/market-price', {
       state,
       district,
       commodity,
+      land_size,
     });
+    console.log("API RAW RESPONSE:", response);
+    console.log("API DATA:", response.data);
     return response.data;
   } catch (error) {
     console.error('API Error (Market):', error);
     return {
       success: false,
-      error: 'No market data available for selected region',
+      error: 'No market data available for this crop',
+      markets: [],
     };
   }
 };

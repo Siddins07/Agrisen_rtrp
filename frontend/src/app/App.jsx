@@ -20,18 +20,19 @@ import {
   Wind,
   MapPin,
   Cloud,
-  ArrowRightLeft
+  ArrowRightLeft,
+  Menu,
+  X
 } from
   "lucide-react";
 import { MapComponent } from "./components/MapComponent";
 import { Chatbot } from "./components/Chatbot";
 import { CropRecommendationCard } from "./components/CropRecommendationCard";
-import { useLanguage } from "./components/LanguageProvider";
-import { useTranslation } from "react-i18next";
+import { useTranslation } from "../i18n/useTranslation";
+import { cleanCropName } from "../i18n/LanguageContext";
 import { stateDistrictData } from "../data/india-states-districts";
 import { reverseGeocode } from "./utils/geocoding";
 import { getCropMeta } from "./utils/cropMeta";
-import i18n from "./i18n";
 import { predictCrop, getChatResponse, getForecast, getWeather, getMarketPrices } from "../services/apiService";
 
 const rotationMap = {
@@ -182,15 +183,24 @@ const getWeatherIcon = (condition) => {
 };
 
 const getIrrigationMethod = (soil, rainfall, moisture) => {
-  if (rainfall > 70) return "Rainfed";
-  if (soil === "Sandy") return "Drip Irrigation";
-  if (soil === "Loamy") return "Sprinkler";
-  return "Drip Irrigation";
+  if (rainfall > 70) return "rainfed";
+  if (soil === "Sandy") return "drip";
+  if (soil === "Loamy") return "sprinkler";
+  return "drip";
 };
 
-const generateIrrigationText = (method, weatherData, xaiData) => {
+const generateIrrigationText = (method, weatherData, xaiData, translateStructured) => {
   const rainProbability = Number(weatherData?.rain_probability ?? weatherData?.rainfall_probability ?? 0);
-  return `${method} is recommended based on current rainfall (${rainProbability}%) and soil conditions. This improves water efficiency and supports crop growth.`;
+
+  if (method === "rainfed" || rainProbability > 70) {
+    return translateStructured("irrigation", "rain_expected", "description");
+  }
+
+  if (Number(xaiData?.moisture ?? weatherData?.humidity ?? 0) > 70) {
+    return translateStructured("irrigation", "soil_moist", "description");
+  }
+
+  return translateStructured("irrigation", method, "description");
 };
 
 const processForecast = (data) => {
@@ -264,8 +274,8 @@ const processForecast = (data) => {
   return { weekly, hourly };
 };
 
-const getIrrigationAdvice = (weather, hourlyForecast) => {
-  if (!weather) return i18n.t("no_data");
+const getIrrigationAdvice = (weather, hourlyForecast, t = (value) => value) => {
+  if (!weather) return t("no_data");
 
   const { humidity, temperature } = weather;
 
@@ -274,38 +284,26 @@ const getIrrigationAdvice = (weather, hourlyForecast) => {
   );
 
   if (rainSoon) {
-    return "Rain expected within next few hours. Skip irrigation.";
+    return t("irrigation_rain_expected");
   }
 
   if (humidity > 85) {
-    return "Soil likely moist. Irrigation not required.";
+    return t("irrigation_soil_moist");
   }
 
   if (temperature > 35 && humidity < 40) {
-    return "Extreme heat detected. Increase irrigation frequency.";
+    return t("irrigation_extreme_heat");
   }
 
   if (temperature > 30) {
-    return "Warm conditions. Moderate irrigation required.";
+    return t("irrigation_warm_conditions");
   }
 
-  return "Conditions stable. Maintain regular irrigation schedule.";
+  return t("irrigation_stable_conditions");
 };
 
 const validateCropWithWeather = (crop, weather) => {
-  if (!weather) return crop;
-
-  const { humidity, temperature } = weather;
-
-  if (humidity > 70 && temperature > 25) {
-    return `${crop} (Suitable for humid conditions like rice crops)`;
-  }
-
-  if (humidity < 40) {
-    return `${crop} (Better suited for dry crops like millets)`;
-  }
-
-  return `${crop} (Weather conditions acceptable)`;
+  return typeof cleanCropName === "function" ? cleanCropName(crop) : crop;
 };
 
 const filterSeasonalByWeather = (seasonalCrops, weather) => {
@@ -314,29 +312,36 @@ const filterSeasonalByWeather = (seasonalCrops, weather) => {
   const { humidity } = weather;
 
   return seasonalCrops.map(crop => {
-    if (humidity > 70) {
-      return `${crop} (High moisture supportive)`;
-    }
-    return crop;
+    return typeof cleanCropName === "function" ? cleanCropName(crop) : crop;
   });
+};
+
+const clampNumber = (value, min, max) => Math.min(max, Math.max(min, value));
+
+const toSafeNumber = (value, fallback = 0) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
 };
 
 const inputStyle =
   "w-full p-4 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white transition-all";
 
 export default function App() {
-  const { t, i18n } = useTranslation();
-  const currentLang = i18n.language || "en";
-  const { changeLanguage } = useLanguage();
+  const { t, language, changeLanguage, resetLanguage, translateCrop, translateState, translateDistrict, translateSoil, translateSeason, translateCompound, translateValue, translateCropDescription, translateStructured, supportedLanguages } = useTranslation();
+  const currentLang = language || "en";
   const [marketData, setMarketData] = useState(null);
   const [marketMarkets, setMarketMarkets] = useState([]);
   const [marketMatchType, setMarketMatchType] = useState("exact");
+  const [marketEconomics, setMarketEconomics] = useState(null);
+  const [marketRegionalTrends, setMarketRegionalTrends] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showLocationPopup, setShowLocationPopup] = useState(true);
   const [locationChoice, setLocationChoice] = useState(null);
+  const [languageReturnStep, setLanguageReturnStep] = useState("input");
   const [step, setStep] = useState("language");
   const [chatOpen, setChatOpen] = useState(false);
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false);
   const [activeTab, setActiveTab] = useState("weather");
   const [selectedDay, setSelectedDay] = useState(null);
   const [weeklyForecast, setWeeklyForecast] = useState([]);
@@ -345,9 +350,7 @@ export default function App() {
   const [forecastData, setForecastData] = useState(null);
   const [weather, setWeather] = useState(null);
   const [predictedCrop, setPredictedCrop] = useState("Rice");
-  const [chatMessages, setChatMessages] = useState([
-    { role: "assistant", text: t("chat_greeting") }]
-  );
+  const [chatMessages, setChatMessages] = useState([{ role: "assistant", text: t("chat_greeting") }]);
   const [chatInput, setChatInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const [locationSearch, setLocationSearch] = useState("");
@@ -370,6 +373,10 @@ export default function App() {
   const [prediction, setPrediction] = useState(null);
   const [irrigationAdvice, setIrrigationAdvice] = useState(null);
   const [seasonalCrops, setSeasonalCrops] = useState(["Rice", "Wheat", "Maize", "Cotton", "Sugarcane"]);
+  const predictedCropDisplay = useMemo(
+    () => translateCompound(validateCropWithWeather(predictedCrop, weather)),
+    [predictedCrop, weather, translateCompound]
+  );
   const rotationData = prediction?.crop_rotation || [];
   const safeRotation = Array.isArray(rotationData)
     ? rotationData
@@ -446,6 +453,63 @@ export default function App() {
   };
   const selectedCommodity = cropMap[predictedCrop] || predictedCrop;
 
+  const openLanguageSelector = (returnStep = "input") => {
+    setLanguageReturnStep(returnStep);
+    setShowHeaderMenu(false);
+    setStep("language");
+  };
+
+  const resetPredictionSession = () => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("agrisen_language");
+      window.localStorage.removeItem("agrisen_location");
+    }
+
+    resetLanguage();
+    setShowHeaderMenu(false);
+    setLanguageReturnStep("input");
+    setStep("language");
+    setShowLocationPopup(true);
+    setLocationChoice(null);
+    setChatOpen(false);
+    setActiveTab("weather");
+    setSelectedDay(null);
+    setWeeklyForecast([]);
+    setHourlyForecast([]);
+    setHourlyDataMap({});
+    setForecastData(null);
+    setWeather(null);
+    setPredictedCrop("Rice");
+    setChatMessages([{ role: "assistant", text: t("chat_greeting") }]);
+    setChatInput("");
+    setIsTyping(false);
+    setLocationSearch("");
+    setShowLocationSuggestions(false);
+    setDistrictSearch("");
+    setShowDistrictSuggestions(false);
+    setMapCoordinates([20.5937, 78.9629]);
+    setExactLocation(null);
+    setSoilType("");
+    setPreviousCrop("");
+    setSeason("");
+    setLandSize("");
+    setState("");
+    setDistrict("");
+    setIntercropping([]);
+    setIrrigation(null);
+    setFertilizer(null);
+    setPrediction(null);
+    setIrrigationAdvice(null);
+    setSeasonalCrops(["Rice", "Wheat", "Maize", "Cotton", "Sugarcane"]);
+    setMarketData(null);
+    setMarketMarkets([]);
+    setMarketMatchType("exact");
+    setMarketEconomics(null);
+    setMarketRegionalTrends([]);
+    setError("");
+    setLoading(false);
+  };
+
   useEffect(() => {
     const fetchMarketData = async () => {
       if (step !== "dashboard" || !state || !district || !selectedCommodity) {
@@ -464,10 +528,20 @@ export default function App() {
           state,
           district,
           commodity: selectedCommodity,
+          land_size: landSize,
         });
+
+        console.log("MARKET REQUEST PAYLOAD:", {
+          state,
+          district,
+          commodity: selectedCommodity,
+          land_size: landSize,
+        });
+        console.log("MARKET RESPONSE PAYLOAD:", result);
 
         const markets = result?.markets || [];
         if (!markets.length) {
+          setError(t("noData"));
           return;
         }
 
@@ -475,10 +549,17 @@ export default function App() {
         setMarketData(bestMarket);
         setMarketMarkets(markets);
         setMarketMatchType(result.match_type || "top_markets");
+        setMarketEconomics({
+          yield_per_acre: Number(result?.yield_per_acre ?? 0),
+          price_per_quintal: Number(result?.price_per_quintal ?? bestMarket?.price ?? 0),
+          source: result?.source || bestMarket?.source || "",
+        });
+        setMarketRegionalTrends(Array.isArray(result?.regional_trends) ? result.regional_trends : []);
+
         setError("");
       } catch (err) {
         console.error("Market data error:", err);
-        setError("No market data available for selected region");
+        setError(t("noData"));
       } finally {
         setLoading(false);
       }
@@ -491,9 +572,12 @@ export default function App() {
   const bestMarket = markets[0] || marketData;
   const marketPrice = Number(bestMarket?.price);
   const hasPrice = marketPrice && marketPrice > 0;
-  const displayPrice = hasPrice ? `₹${marketPrice}` : t("no_data_available");
+  const displayPrice = hasPrice ? `₹${marketPrice}` : t("noData");
   const cropForYield = predictionData?.top_prediction?.crop || predictedCrop || "Rice";
-  const yieldPerAcre = cropDataset[cropForYield]?.yield ?? 0;
+  const yieldPerAcre = Number.isFinite(Number(marketEconomics?.yield_per_acre)) && Number(marketEconomics?.yield_per_acre) > 0
+    ? Number(marketEconomics?.yield_per_acre)
+    : Math.max(1, cropDataset[cropForYield]?.yield ?? 0);
+  const landSizeValue = Math.max(1, toSafeNumber(landSize, 1));
   const inputCost = 25000;
   const [profit, setProfit] = useState(null);
   const [revenue, setRevenue] = useState(null);
@@ -502,23 +586,34 @@ export default function App() {
   const bestPrice = markets.length ? Number(markets[0]?.price || 0) : 0;
   const worstPrice = markets.length ? Number(markets[markets.length - 1]?.price || 0) : 0;
   const difference = markets.length ? bestPrice - worstPrice : 0;
+  const economicsSource = marketEconomics?.source || bestMarket?.source || "";
 
   useEffect(() => {
-    if (!bestMarket || !bestMarket.price) {
+    const marketPriceValue = toSafeNumber(bestMarket?.price, 0);
+
+    if (!bestMarket || marketPriceValue <= 0) {
       setProfit(null);
       setRevenue(null);
       setMargin(null);
       return;
     }
 
-    const calculatedRevenue = yieldPerAcre * bestMarket.price;
-    const calculatedProfit = calculatedRevenue - inputCost;
-    const calculatedMargin = (calculatedProfit / calculatedRevenue) * 100;
+    const calculatedRevenue = yieldPerAcre * landSizeValue * marketPriceValue;
+    const transportCost = calculatedRevenue * 0.05;
+    const laborReserve = calculatedRevenue * 0.08;
+    const riskBuffer = calculatedRevenue * 0.1;
+    const acreageInputCost = inputCost * landSizeValue;
+    const calculatedProfit = Math.max(
+      0,
+      calculatedRevenue - acreageInputCost - transportCost - laborReserve - riskBuffer
+    );
+    const rawMargin = calculatedRevenue > 0 ? (calculatedProfit / calculatedRevenue) * 100 : 0;
+    const calculatedMargin = calculatedRevenue > 0 ? clampNumber(rawMargin, 5, 65) : 0;
 
-    setRevenue(calculatedRevenue);
-    setProfit(calculatedProfit);
-    setMargin(calculatedMargin);
-  }, [bestMarket, yieldPerAcre, inputCost]);
+    setRevenue(Number.isFinite(calculatedRevenue) ? calculatedRevenue : 0);
+    setProfit(Number.isFinite(calculatedProfit) ? calculatedProfit : 0);
+    setMargin(Number.isFinite(calculatedMargin) ? calculatedMargin : 0);
+  }, [bestMarket, yieldPerAcre, landSizeValue, inputCost]);
 
   useEffect(() => {
     console.log("MARKET DATA:", marketData);
@@ -533,7 +628,7 @@ export default function App() {
       ? "Loamy"
       : soilType;
   const irrigationMethod = getIrrigationMethod(irrigationSoil, rainfallValue, moistureValue);
-  const irrigationText = generateIrrigationText(irrigationMethod, weather, xaiData);
+  const irrigationText = generateIrrigationText(irrigationMethod, weather, xaiData, translateStructured);
 
   console.log("FERTILIZER RAW:", fertilizerRaw);
   console.log("NPK STRING:", prediction?.fertilizer?.amount || "");
@@ -548,10 +643,22 @@ export default function App() {
       ]
     : [];
 
-  const regionalTrends = (regionalTrendsMap[state] || []).map((crop, index) => ({
-    name: crop,
-    value: Math.max(25, 55 - index * 15),
-  }));
+    const regionalTrendsSource = Array.isArray(marketRegionalTrends) && marketRegionalTrends.length > 0
+      ? marketRegionalTrends
+      : (regionalTrendsMap[state] || []).map((crop, index) => ({
+          crop,
+          percentage: Math.max(25, 55 - index * 15),
+        }));
+
+    const regionalTrends = regionalTrendsSource
+      .map((item) => ({
+        name: item.name || item.crop || item.label || item.title || "",
+        value: Number(item.percentage ?? item.value ?? item.percent ?? 0),
+        source: item.source || "local_dataset",
+      }))
+      .filter((item) => item.name && Number.isFinite(item.value));
+
+    console.log("REGIONAL TRENDS STATE:", regionalTrends);
 
   const generateXAI = (predictionData, weatherData, forecastRawData) => {
     const shap = predictionData?.xai_explanation || {};
@@ -560,23 +667,23 @@ export default function App() {
     const normalizedSoil = (soilType || "").toLowerCase();
     const predicted = predictionData?.predicted_crop || predictedCrop;
     const soilProfiles = {
-      loamy: "Loamy soil is nutrient-balanced and supports stable root development for consistent crop performance.",
-      clay: "Clay soil retains moisture and nutrients effectively, supporting sustained crop development through the season.",
-      sandy: "Sandy soil drains quickly, and this recommendation aligns with crops that perform well under controlled irrigation.",
-      silt: "Silt-rich soil supports strong nutrient availability and steady vegetative growth for the selected crop.",
-      black: "Black soil provides strong mineral support and moisture retention, which strengthens yield reliability.",
-      alluvial: "Alluvial soil has high fertility and supports vigorous crop establishment across growth stages.",
-      red: "Red soil responds well to planned nutrient management and supports productive cultivation for this recommendation.",
-      laterite: "Laterite soil supports this crop with disciplined fertilization and irrigation planning already reflected in the recommendation.",
+      loamy: translateStructured("xai", "soil_profile_loamy", "description"),
+      clay: translateStructured("xai", "soil_profile_clay", "description"),
+      sandy: translateStructured("xai", "soil_profile_sandy", "description"),
+      silt: translateStructured("xai", "soil_profile_loamy", "description"),
+      black: translateStructured("xai", "soil_profile_black", "description"),
+      alluvial: translateStructured("xai", "soil_profile_alluvial", "description"),
+      red: translateStructured("xai", "soil_profile_red", "description"),
+      laterite: translateStructured("xai", "soil_profile_red", "description"),
     };
 
     const soil = soilProfiles[normalizedSoil] ||
-      `${predicted} is selected with soil-compatible nutrient planning and field conditions that support dependable growth.`;
+      `${translateCompound(predicted)} ${t("xai.soilDescription")}`;
 
     const rainProbability = Number(weatherData?.rainfall_probability ?? 0);
     const rainfall = rainProbability < 20
-      ? "Rainfall probability is low today, so scheduled irrigation is required to maintain optimal soil moisture."
-      : "Rainfall probability is supportive today, reducing irrigation load while maintaining healthy moisture balance.";
+      ? translateStructured("irrigation", "rain_expected", "description")
+      : t("xai.rainfallDescription");
 
     const seasonNow = (season || "").toLowerCase();
     const hasForecast = Array.isArray(forecastRawData?.list) && forecastRawData.list.length > 0;
@@ -585,24 +692,24 @@ export default function App() {
       : 0;
 
     const seasonAlignmentMap = {
-      kharif: "Kharif season conditions align with active moisture patterns and support this crop's growth window.",
-      rabi: "Rabi season conditions align with this crop's cooler growth phase and support stable development.",
-      zaid: "Zaid season conditions align with short-cycle cultivation and support timely harvest potential.",
+      kharif: translateStructured("xai", "season_kharif", "description"),
+      rabi: translateStructured("xai", "season_rabi", "description"),
+      zaid: translateStructured("xai", "season_zaid", "description"),
     };
 
     const seasonBase = seasonAlignmentMap[seasonNow] ||
-      "Current seasonal conditions align with this crop's growth cycle and support reliable field performance.";
+      t("xai.seasonalDescription");
 
     const seasonText = hasForecast
       ? (rainySlots > 0
-          ? `${seasonBase} Forecast signals include rain intervals that strengthen seasonal suitability.`
-          : `${seasonBase} Forecast signals are stable and support consistent crop planning.`)
-      : `${seasonBase} Forecast data is limited, and seasonal alignment remains strong from current inputs.`;
+          ? `${seasonBase} ${t("xai.rainfallDescription")}`
+          : `${seasonBase} ${t("xai.marketDescription")}`)
+      : `${seasonBase} ${t("xai.marketDescription")}`;
 
-    const market = "Regional demand remains favorable for this crop, supporting stable selling opportunities and profitability.";
+    const market = t("xai.marketDescription");
 
     return {
-      soil: shapSignal ? soil : `${soil} Current model explanation signals support this recommendation.`,
+      soil: shapSignal ? soil : `${soil} ${t("xai.marketDescription")}`,
       season: seasonText,
       rainfall,
       market,
@@ -611,7 +718,7 @@ export default function App() {
 
   const xaiText = useMemo(
     () => generateXAI(prediction, weather, forecastData),
-    [prediction, weather, forecastData, season, soilType, predictedCrop]
+    [prediction, weather, forecastData, season, soilType, predictedCrop, language]
   );
 
   // Indian states for auto-suggestions
@@ -783,10 +890,9 @@ const response = await predictCrop(requestData);
           setSelectedDay(firstDay);
         }
 
-        const irrigationAdv = getIrrigationAdvice(weatherData, currentHourly);
+        const irrigationAdv = getIrrigationAdvice(weatherData, currentHourly, t);
         setIrrigationAdvice(irrigationAdv);
 
-        setPredictedCrop(prev => validateCropWithWeather(prev, weatherData));
         setSeasonalCrops(prev => filterSeasonalByWeather(prev, weatherData));
       };
 
@@ -802,7 +908,7 @@ const response = await predictCrop(requestData);
     { id: "fertilizer", icon: Beaker, label: t("fertilizers") },
     { id: "profit", icon: IndianRupee, label: t("estimated_profit") },
     { id: "calendar", icon: CalendarDays, label: t("seasonal_calendar") },
-    { id: "market", icon: TrendingUp, label: t("market_price") },
+    { id: "market", icon: TrendingUp, label: t("market") },
     { id: "regional", icon: Globe, label: t("regional_trends") }];
 
 
@@ -818,9 +924,29 @@ const response = await predictCrop(requestData);
       const apiResponse = await getChatResponse({
         message: userMessage,
         location: state,
+        crop: predictionData?.top_prediction?.crop || predictedCrop || "",
+        state,
+        district,
         weather,
         prediction,
         forecast: forecastData,
+        market_data: {
+          bestMarket,
+          markets,
+          marketEconomics,
+          marketRegionalTrends,
+        },
+        irrigation_data: {
+          irrigation,
+          irrigationAdvice,
+          irrigationMethod,
+          irrigationText,
+        },
+        fertilizer_data: {
+          fertilizer,
+          fertilizerRaw,
+          npk,
+        },
         language: currentLang
       });
       console.log("Prediction Response:", apiResponse); // User requested trace inside component
@@ -841,7 +967,7 @@ const response = await predictCrop(requestData);
   };
 
   if (step === "dashboard" && prediction === null) {
-    return <div>Loading...</div>;
+    return <div>{t("loading_dashboard")}</div>;
   }
 
 
@@ -946,14 +1072,7 @@ const response = await predictCrop(requestData);
 
                 <p className="text-lg text-slate-600 mb-8">{t("select_language")}</p>
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-4 max-w-3xl mx-auto">
-                  {[
-                    { label: t("english"), code: "en" },
-                    { label: t("telugu"), code: "te" },
-                    { label: t("hindi"), code: "hi" },
-                    { label: t("kannada"), code: "kn" },
-                    { label: t("tamil"), code: "ta" },
-                    { label: t("malayalam"), code: "ml" }
-                  ].map((lang, index) =>
+                  {supportedLanguages.map((lang, index) =>
                     <motion.button
                       key={lang.label}
                       initial={{ opacity: 0, y: 20 }}
@@ -963,7 +1082,7 @@ const response = await predictCrop(requestData);
                       whileTap={{ scale: 0.95 }}
                       onClick={() => {
                         changeLanguage(lang.code);
-                        setStep("input");
+                        setStep(languageReturnStep);
                       }}
                       className="bg-white hover:bg-emerald-50 shadow-lg hover:shadow-xl rounded-2xl py-6 px-8 text-lg font-medium text-slate-800 border-2 border-transparent hover:border-emerald-200 transition-all">
 
@@ -1016,7 +1135,7 @@ const response = await predictCrop(requestData);
 
                     <option value="">{t("select_soil_type")}</option>
                     {["Red Sandy", "Red Loamy", "Alluvial", "Black Cotton", "Laterite", "Forest", "Sandy Loam", "Desert Sandy", "Mountain"].map(soil => (
-                      <option key={soil} value={soil}>{soil} Soil</option>
+                      <option key={soil} value={soil}>{translateSoil(soil)}</option>
                     ))}
                   </select>
                 </motion.div>
@@ -1051,9 +1170,9 @@ const response = await predictCrop(requestData);
                     onChange={(e) => setSeason(e.target.value)}>
 
                     <option value="">{t("select_season")}</option>
-                    <option value="rabi">{t("season_rabi")}</option>
-                    <option value="kharif">{t("season_kharif")}</option>
-                    <option value="zaid">{t("season_zaid")}</option>
+                    <option value="rabi">{translateSeason("Rabi")}</option>
+                    <option value="kharif">{translateSeason("Kharif")}</option>
+                    <option value="zaid">{translateSeason("Zaid")}</option>
                   </select>
                 </motion.div>
 
@@ -1116,7 +1235,7 @@ const response = await predictCrop(requestData);
                               className="w-full text-left px-4 py-3 hover:bg-emerald-50 transition-colors flex items-center gap-2 border-b border-slate-100 last:border-b-0">
 
                               <MapPin className="w-4 h-4 text-emerald-600" />
-                              <span className="text-slate-700">{stateName}</span>
+                              <span className="text-slate-700">{translateState(stateName)}</span>
                             </button>
                           )}
                         </motion.div>
@@ -1136,7 +1255,7 @@ const response = await predictCrop(requestData);
                     </label>
                     <div className="w-full p-4 border border-emerald-200 rounded-xl bg-emerald-50 flex items-center gap-3">
                       <MapPin className="w-5 h-5 text-emerald-600" />
-                      <span className="text-slate-700 font-medium">{state}</span>
+                      <span className="text-slate-700 font-medium">{translateState(state)}</span>
                     </div>
                   </motion.div>
                 }
@@ -1183,7 +1302,7 @@ const response = await predictCrop(requestData);
                             className="w-full text-left px-4 py-3 hover:bg-emerald-50 transition-colors flex items-center gap-2 border-b border-slate-100 last:border-b-0">
 
                             <MapPin className="w-4 h-4 text-emerald-600" />
-                            <span className="text-slate-700">{districtName}</span>
+                            <span className="text-slate-700">{translateDistrict(districtName)}</span>
                           </button>
                         )}
                       </motion.div>
@@ -1220,7 +1339,7 @@ const response = await predictCrop(requestData);
                 disabled={!soilType || !season || !state || !district}
                 className="mt-10 w-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 disabled:from-slate-300 disabled:to-slate-400 text-white py-5 rounded-2xl flex justify-center items-center gap-3 text-lg font-semibold shadow-lg hover:shadow-xl transition-all disabled:cursor-not-allowed">
 
-                {t("predict_suitable_crop")} <ArrowRight size={22} />
+                {t("predict")} <ArrowRight size={22} />
               </motion.button>
             </div>
           </motion.div>
@@ -1260,12 +1379,70 @@ const response = await predictCrop(requestData);
                       <p className="text-sm text-slate-600">{t("crop_intelligence_dashboard")}</p>
                     </div>
                   </div>
-                  <button
-                    onClick={() => setStep("input")}
-                    className="text-sm text-emerald-600 hover:text-emerald-700 font-medium">
+                  <div className="flex items-center gap-3 mt-4 md:mt-0 ml-auto">
+                    <label className="text-sm font-medium text-slate-600" htmlFor="dashboard-language-switcher">
+                      {t("language")}
+                    </label>
+                    <select
+                      id="dashboard-language-switcher"
+                      value={currentLang}
+                      onChange={(event) => changeLanguage(event.target.value)}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {supportedLanguages.map((item) => (
+                        <option key={item.code} value={item.code}>{item.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="hidden md:flex items-center gap-3">
+                    <button
+                      onClick={resetPredictionSession}
+                      className="text-sm text-emerald-700 hover:text-emerald-800 font-semibold"
+                    >
+                      {t("new_prediction")}
+                    </button>
+                    <button
+                      onClick={() => setStep("input")}
+                      className="text-sm text-emerald-600 hover:text-emerald-700 font-medium">
 
-                    {t("back_to_inputs")}
-                  </button>
+                      {t("back_to_inputs")}
+                    </button>
+                  </div>
+                  <div className="relative md:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowHeaderMenu((value) => !value)}
+                      className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm"
+                      aria-label="Dashboard actions"
+                    >
+                      {showHeaderMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+                    </button>
+
+                    {showHeaderMenu && (
+                      <div className="absolute right-0 mt-3 w-72 rounded-2xl border border-slate-200 bg-white shadow-2xl p-4 z-20">
+                        <div className="flex flex-col gap-2">
+                          <button
+                            onClick={() => {
+                              setShowHeaderMenu(false);
+                              resetPredictionSession();
+                            }}
+                            className="w-full rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-left text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
+                          >
+                            {t("new_prediction")}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setShowHeaderMenu(false);
+                              setStep("input");
+                            }}
+                            className="w-full rounded-xl px-4 py-3 text-left text-sm font-medium text-emerald-600 hover:bg-emerald-50"
+                          >
+                            {t("back_to_inputs")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </motion.div>
 
@@ -1293,8 +1470,8 @@ const response = await predictCrop(requestData);
                       return (
                         <>
                           <div className="flex items-center gap-2 mb-2">
-                            <p className="text-5xl font-bold text-slate-800">{predictionData.top_prediction.crop}</p>
-                            <span className="text-3xl ml-2">{topMeta.emoji}</span>
+                            <p className="text-5xl font-bold text-slate-800">{translateCrop(predictionData.top_prediction.crop)}</p>
+                            <span className="text-3xl ml-2">{topMeta.icon}</span>
                           </div>
                           <motion.p
                             initial={{ opacity: 0 }}
@@ -1325,8 +1502,8 @@ const response = await predictCrop(requestData);
 
                         <div className="flex justify-between items-center mb-2 text-sm font-medium">
                           <span className="text-slate-700 flex items-center gap-2">
-                            <span className="text-base">{meta.emoji}</span>
-                            <span>{item.crop}</span>
+                            <span className="text-base">{meta.icon}</span>
+                            <span>{translateCrop(item.crop)}</span>
                           </span>
                           <span className={isLow ? "text-gray-400 italic" : "text-slate-600"}>
                             {label}
@@ -1350,7 +1527,7 @@ const response = await predictCrop(requestData);
                 {/* RIGHT: XAI EXPLANATION */}
                 <div className="bg-white rounded-2xl p-6 shadow-md">
                   <h2 className="text-xl font-semibold mb-4 text-green-700">
-                    📊 XAI Explanation
+                    {t("whyThisCrop")}
                   </h2>
 
                   {Object.keys(xaiData).length > 0 ? (
@@ -1360,7 +1537,7 @@ const response = await predictCrop(requestData);
                           <Beaker className="w-6 h-6 text-green-600" />
                         </div>
                         <div className="flex-1">
-                          <h3 className="font-semibold text-green-800 text-lg">Soil Nutrient Match</h3>
+                          <h3 className="font-semibold text-green-800 text-lg">{translateStructured("xai", "soil_match", "title")}</h3>
                           <p className="text-gray-600 text-sm mt-1">{xaiText.soil}</p>
                         </div>
                       </div>
@@ -1370,7 +1547,7 @@ const response = await predictCrop(requestData);
                           <Sun className="w-6 h-6 text-green-600" />
                         </div>
                         <div className="flex-1">
-                          <h3 className="font-semibold text-green-800 text-lg">Seasonal Suitability</h3>
+                          <h3 className="font-semibold text-green-800 text-lg">{translateStructured("xai", "seasonal", "title")}</h3>
                           <p className="text-gray-600 text-sm mt-1">{xaiText.season}</p>
                         </div>
                       </div>
@@ -1380,7 +1557,7 @@ const response = await predictCrop(requestData);
                           <Droplets className="w-6 h-6 text-green-600" />
                         </div>
                         <div className="flex-1">
-                          <h3 className="font-semibold text-green-800 text-lg">Rainfall & Moisture</h3>
+                          <h3 className="font-semibold text-green-800 text-lg">{translateStructured("xai", "rainfall", "title")}</h3>
                           <p className="text-gray-600 text-sm mt-1">{xaiText.rainfall}</p>
                         </div>
                       </div>
@@ -1390,13 +1567,13 @@ const response = await predictCrop(requestData);
                           <TrendingUp className="w-6 h-6 text-green-600" />
                         </div>
                         <div className="flex-1">
-                          <h3 className="font-semibold text-green-800 text-lg">Market Demand</h3>
+                          <h3 className="font-semibold text-green-800 text-lg">{translateStructured("xai", "market", "title")}</h3>
                           <p className="text-gray-600 text-sm mt-1">{xaiText.market}</p>
                         </div>
                       </div>
                     </div>
                   ) : (
-                    <p className="text-gray-500">No explanation available</p>
+                    <p className="text-gray-500">{t("no_data")}</p>
                   )}
                 </div>
               </div>
@@ -1619,11 +1796,11 @@ const response = await predictCrop(requestData);
                     <div className="flex items-center gap-3 mb-6">
                       <Droplets className="w-6 h-6 text-blue-600" />
                       <h3 className="text-2xl font-semibold text-slate-800">
-                        {t("irrigation_recommendation")}
+                        {translateStructured("irrigation", "recommendation", "title")}
                       </h3>
                     </div>
                     <div className="bg-blue-50 rounded-2xl p-6 border-2 border-blue-100">
-                      <p className="text-3xl font-bold text-blue-600 mb-3">{irrigationMethod}</p>
+                      <p className="text-3xl font-bold text-blue-600 mb-3">{translateStructured("irrigation", irrigationMethod, "title")}</p>
                       <p className="text-slate-600 leading-relaxed">
                         {irrigationText}
                       </p>
@@ -1653,9 +1830,14 @@ const response = await predictCrop(requestData);
                       <p className="text-slate-600 text-lg">{t("profit_per_acre")}</p>
                       <p className="mt-2 text-sm text-slate-500">
                         {hasPrice
-                          ? `Based on ${yieldPerAcre} quintals/acre at ₹${marketPrice} per quintal`
+                          ? `Estimated yield: ${yieldPerAcre} quintals/acre at ₹${marketPrice} per quintal`
                           : t("no_data_available_per_quintal")}
                       </p>
+                      {economicsSource === "local_dataset" && (
+                        <p className="mt-2 text-xs font-medium text-emerald-700">
+                          {t("source_local_dataset_estimation")}
+                        </p>
+                      )}
                       <div className="mt-6 grid grid-cols-3 gap-4">
                         <div className="bg-white rounded-xl p-4">
                           <p className="text-sm text-slate-500">{t("input_cost")}</p>
@@ -1696,10 +1878,10 @@ const response = await predictCrop(requestData);
                           </h3>
                         </div>
                         <div className="grid md:grid-cols-2 gap-4">
-                          {(intercropping.length > 0 ? intercropping.map(i => ({ main: predictedCrop || "Main Crop", companion: i, benefit: t("ml_recommended_intercrop"), bgColor: "from-emerald-50 to-emerald-100", borderColor: "border-emerald-300" })) : [
-                            { main: "🌾 Rice", companion: "🫘 Beans", benefit: t("nitrogen_fixation"), bgColor: "from-emerald-50 to-emerald-100", borderColor: "border-emerald-300" },
-                            { main: "🌾 Rice", companion: "🥕 Vegetables", benefit: t("space_optimization"), bgColor: "from-green-50 to-green-100", borderColor: "border-green-300" },
-                            { main: "🌾 Rice", companion: "🐟 Fish Farming", benefit: t("additional_income"), bgColor: "from-blue-50 to-blue-100", borderColor: "border-blue-300" }]).
+                          {(intercropping.length > 0 ? intercropping.map(i => ({ main: translateCompound(predictedCropDisplay || "Main Crop"), companion: translateCompound(i), benefit: t("ml_recommended_intercrop"), bgColor: "from-emerald-50 to-emerald-100", borderColor: "border-emerald-300" })) : [
+                            { main: translateCompound("Rice"), companion: translateCompound("Beans"), benefit: t("nitrogen_fixation"), bgColor: "from-emerald-50 to-emerald-100", borderColor: "border-emerald-300" },
+                            { main: translateCompound("Rice"), companion: translateCompound("Vegetables"), benefit: t("space_optimization"), bgColor: "from-green-50 to-green-100", borderColor: "border-green-300" },
+                            { main: translateCompound("Rice"), companion: translateCompound("Fish Farming"), benefit: t("additional_income"), bgColor: "from-blue-50 to-blue-100", borderColor: "border-blue-300" }]).
                             map((item, index) =>
                               <motion.div
                                 key={index}
@@ -1826,12 +2008,12 @@ const response = await predictCrop(requestData);
                           transition={{ delay: 0.6 }}
                           className="mt-6 bg-gradient-to-br from-slate-50 to-slate-100 rounded-2xl p-6 border border-slate-200">
 
-                          <p className="font-semibold text-slate-800 mb-3">NPK Nutrient Requirements:</p>
+                          <p className="font-semibold text-slate-800 mb-3">{t("npk_nutrient_requirements")}</p>
                           <div className="grid grid-cols-3 gap-4">
                             {[
-                              { nutrient: "Nitrogen (N)", value: `${npk.nitrogen} kg/acre` },
-                              { nutrient: "Phosphorus (P)", value: `${npk.phosphorus} kg/acre` },
-                              { nutrient: "Potassium (K)", value: `${npk.potassium} kg/acre` }].
+                              { nutrient: t("nitrogen_nutrient"), value: `${npk.nitrogen} kg/acre` },
+                              { nutrient: t("phosphorus_nutrient"), value: `${npk.phosphorus} kg/acre` },
+                              { nutrient: t("potassium_nutrient"), value: `${npk.potassium} kg/acre` }].
                               map((item) =>
                                 <div key={item.nutrient} className="text-center">
                                   <p className="text-xs text-slate-600 mb-1">{item.nutrient}</p>
@@ -1849,7 +2031,7 @@ const response = await predictCrop(requestData);
                         <div className="flex items-center gap-3 mb-6">
                           <TrendingUp className="w-6 h-6 text-emerald-600" />
                           <h3 className="text-2xl font-semibold text-slate-800">
-                            {t("market_price")}
+                            {t("market")}
                           </h3>
                         </div>
                         {loading ? (
@@ -1858,7 +2040,7 @@ const response = await predictCrop(requestData);
                           </div>
                         ) : !marketData ? (
                           <div className="bg-red-50 rounded-2xl p-6 border border-red-200 text-red-700">
-                            {error || "No market data available for selected region"}
+                            {error || t("noData")}
                           </div>
                         ) : (
                           <>
@@ -1933,7 +2115,7 @@ const response = await predictCrop(requestData);
                               transition={{ delay: index * 0.1 }}>
 
                               <div className="flex justify-between mb-2">
-                                <span className="font-medium text-slate-700">{item.name}</span>
+                                <span className="font-medium text-slate-700">{translateCrop(item.name)}</span>
                                 <span className="text-sm text-slate-600">{item.value}%</span>
                               </div>
                               <div className="w-full bg-slate-200 h-3 rounded-full overflow-hidden">
@@ -1986,10 +2168,10 @@ const response = await predictCrop(requestData);
                               {t("kharif_season_monsoon_crops")}
                             </h4>
                             <div className="grid md:grid-cols-3 gap-4">
-                              {[
-                                { crop: "Rice", emoji: "🌾", sowing: "June – July", harvest: "October – November" },
-                                { crop: "Maize", emoji: "🌽", sowing: "July – August", harvest: "October – November" },
-                                { crop: "Cotton", emoji: "🌱", sowing: "May – June", harvest: "November – January" }].
+                                {[
+                                { crop: translateCrop("Rice"), emoji: "🌾", sowing: "June – July", harvest: "October – November" },
+                                { crop: translateCrop("Maize"), emoji: "🌽", sowing: "July – August", harvest: "October – November" },
+                                { crop: translateCrop("Cotton"), emoji: "🌱", sowing: "May – June", harvest: "November – January" }].
                                 map((item, index) =>
                                   <motion.div
                                     key={item.crop}
@@ -2022,10 +2204,10 @@ const response = await predictCrop(requestData);
                               {t("rabi_season_winter_crops")}
                             </h4>
                             <div className="grid md:grid-cols-3 gap-4">
-                              {[
-                                { crop: "Wheat", emoji: "🌾", sowing: "October – November", harvest: "March – April" },
-                                { crop: "Mustard", emoji: "🌻", sowing: "October – November", harvest: "February – March" },
-                                { crop: "Chickpea", emoji: "🫘", sowing: "October – November", harvest: "March – April" }].
+                                {[
+                                { crop: translateCrop("Wheat"), emoji: "🌾", sowing: "October – November", harvest: "March – April" },
+                                { crop: translateCrop("Mustard"), emoji: "🌻", sowing: "October – November", harvest: "February – March" },
+                                { crop: translateCrop("Chickpea"), emoji: "🫘", sowing: "October – November", harvest: "March – April" }].
                                 map((item, index) =>
                                   <motion.div
                                     key={item.crop}
@@ -2058,10 +2240,10 @@ const response = await predictCrop(requestData);
                               {t("zaid_season_summer_crops")}
                             </h4>
                             <div className="grid md:grid-cols-3 gap-4">
-                              {[
-                                { crop: "Groundnut", emoji: "🥜", sowing: "March – April", harvest: "June – July" },
-                                { crop: "Watermelon", emoji: "🍉", sowing: "February – March", harvest: "May – June" },
-                                { crop: "Cucumber", emoji: "🥒", sowing: "February – March", harvest: "April – May" }].
+                                {[
+                                { crop: translateCrop("Groundnut"), emoji: "🥜", sowing: "March – April", harvest: "June – July" },
+                                { crop: translateCrop("Watermelon"), emoji: "🍉", sowing: "February – March", harvest: "May – June" },
+                                { crop: translateCrop("Cucumber"), emoji: "🥒", sowing: "February – March", harvest: "April – May" }].
                                 map((item, index) =>
                                   <motion.div
                                     key={item.crop}
@@ -2097,7 +2279,17 @@ const response = await predictCrop(requestData);
         }
       </AnimatePresence>
 
-      <Chatbot weather={weather || {}} prediction={prediction || {}} forecast={forecastData || {}} />
+      <Chatbot
+        weather={weather || {}}
+        prediction={prediction || {}}
+        forecast={forecastData || {}}
+        crop={predictionData?.top_prediction?.crop || predictedCrop || ""}
+        state={state || ""}
+        district={district || ""}
+        marketData={{ bestMarket, markets, marketEconomics, marketRegionalTrends }}
+        irrigation={irrigation || {}}
+        fertilizer={{ fertilizer, fertilizerRaw, npk }}
+      />
     </div>);
 
 }

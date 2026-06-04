@@ -1,16 +1,12 @@
 import { IndianRupee } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
-import { useLanguage } from "./LanguageProvider";
-
-
-
-
+import { useTranslation } from "../../i18n/useTranslation";
 
 export function ProfitCard({ amount, marketData }) {
-  const { t } = useLanguage();
+  const { t } = useTranslation();
 
   if (!marketData) {
-    return <p>{t.no_data_available}</p>;
+    return <p>{t("noData")}</p>;
   }
 
   return (
@@ -18,7 +14,7 @@ export function ProfitCard({ amount, marketData }) {
       <CardHeader>
         <CardTitle className="text-[#14532D] flex items-center gap-2">
           <IndianRupee className="w-5 h-5 text-[#16A34A]" />
-          {t.profitEstimation}
+          {t("profitEstimation")}
         </CardTitle>
       </CardHeader>
       <CardContent className="text-center">
@@ -26,7 +22,7 @@ export function ProfitCard({ amount, marketData }) {
           <IndianRupee className="w-10 h-10 text-[#16A34A]" />
         </div>
         <p className="text-5xl text-[#16A34A] mb-2">₹{Number(amount || 0).toLocaleString('en-IN')}</p>
-        <p className="text-sm text-[#14532D]/70">{t.profitSubtext}</p>
+        <p className="text-sm text-[#14532D]/70">{t("profitSubtext")}</p>
       </CardContent>
     </Card>);
 

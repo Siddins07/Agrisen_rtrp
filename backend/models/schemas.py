@@ -26,11 +26,17 @@ class ChatRequest(BaseModel):
     message: str
     location: Optional[str] = "Delhi"
     language: str = "en"
+    crop: Optional[str] = None
+    state: Optional[str] = None
+    district: Optional[str] = None
     lat: Optional[float] = 28.6139
     lon: Optional[float] = 77.2090
     weather: Optional[dict] = None
     prediction: Optional[dict] = None
     forecast: Optional[dict] = None
+    market_data: Optional[dict] = None
+    irrigation_data: Optional[dict] = None
+    fertilizer_data: Optional[dict] = None
 
 class ChatResponse(BaseModel):
     response: str

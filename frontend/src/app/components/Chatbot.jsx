@@ -1,11 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { MessageCircle, ArrowRight } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import { useTranslation } from "../../i18n/useTranslation";
 import { getChatResponse } from "../../services/apiService";
 
-export function Chatbot({ weather = {}, prediction = {}, forecast = {} }) {
-  const { t, i18n } = useTranslation();
+export function Chatbot({
+  weather = {},
+  prediction = {},
+  forecast = {},
+  crop = "",
+  state = "",
+  district = "",
+  marketData = {},
+  irrigation = {},
+  fertilizer = {},
+}) {
+  const { t, language } = useTranslation();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([
     { role: "bot", text: t("chat_greeting") },
@@ -13,7 +23,7 @@ export function Chatbot({ weather = {}, prediction = {}, forecast = {} }) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
-  const currentLang = i18n.resolvedLanguage || i18n.language || "en";
+  const currentLang = language || "en";
   const quickPrompts = [
     t("low_rainfall_crops"),
     t("irrigation_advice"),
@@ -36,7 +46,19 @@ export function Chatbot({ weather = {}, prediction = {}, forecast = {} }) {
     setLoading(true);
 
     try {
-      const response = await getChatResponse({ message, weather, prediction, forecast, language: currentLang });
+      const response = await getChatResponse({
+        message,
+        weather,
+        prediction,
+        forecast,
+        crop,
+        state,
+        district,
+        market_data: marketData,
+        irrigation_data: irrigation,
+        fertilizer_data: fertilizer,
+        language: currentLang,
+      });
       console.log("CHAT RESPONSE:", response);
       setMessages((prev) => [...prev, { role: "bot", text: response?.message || response?.response || t("chat_error") }]);
     } catch (error) {

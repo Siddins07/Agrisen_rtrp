@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     PROJECT_NAME: str = "AgriSen FullStack API"
     API_V1_STR: str = "/api/v1"
+    USE_LOCAL_MARKET_ENGINE: bool = True
     
     # API Keys (will be injected via env)
     OPENAI_API_KEY: str = ""

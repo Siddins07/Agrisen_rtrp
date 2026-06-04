@@ -31,7 +31,6 @@ export default {
       windSpeed: "Wind Speed",
       profitEstimation: "Estimated Market Profit",
       profitSubtext: "Based on Agmarknet Market Data",
-      aiExplanation: "AI Explanation",
       aiExplanationText: "Based on your soil type, seasonal conditions, and location data, our AI model predicts this crop will provide optimal yield and profitability. The recommendation considers local market demand, weather patterns, and soil compatibility.",
       featureImpact: "Feature Impact (SHAP)",
       featureImpactDescription: "Understanding what factors influenced the recommendation:",
@@ -76,7 +75,6 @@ export default {
       windSpeed: "हवा की गति",
       profitEstimation: "अनुमानित बाजार लाभ",
       profitSubtext: "Agmarknet बाजार डेटा के आधार पर",
-      aiExplanation: "एआई स्पष्टीकरण",
       aiExplanationText: "आपकी मिट्टी के प्रकार, मौसमी स्थितियों और स्थान डेटा के आधार पर, हमारा एआई मॉडल भविष्यवाणी करता है कि यह फसल इष्टतम उपज और लाभप्रदता प्रदान करेगी। अनुशंसा स्थानीय बाजार मांग, मौसम पैटर्न और मिट्टी संगतता पर विचार करती है।",
       featureImpact: "विशेषता प्रभाव (SHAP)",
       featureImpactDescription: "यह समझना कि किन कारकों ने अनुशंसा को प्रभावित किया:",
@@ -93,6 +91,7 @@ export default {
   te: {
     translation: {
       appTitle: "AgriSen",
+      whyThisCrop: "ఈ పంట ఎందుకు?",
       crop_rotation: "పంట మార్పిడి సూచనలు",
       market_price: "మార్కెట్ ధర సమాచారం",
       no_data: "డేటా లేదు"
@@ -101,6 +100,7 @@ export default {
   kn: {
     translation: {
       appTitle: "AgriSen",
+      whyThisCrop: "ಈ ಬೆಳೆ ಯಾಕೆ?",
       crop_rotation: "ಬೆಳೆ ಪರಿವರ್ತನೆ ಸಲಹೆಗಳು",
       market_price: "ಮಾರುಕಟ್ಟೆ ಬೆಲೆ ಮಾಹಿತಿ",
       no_data: "ಡೇಟಾ ಲಭ್ಯವಿಲ್ಲ"
@@ -109,6 +109,7 @@ export default {
   ta: {
     translation: {
       appTitle: "AgriSen",
+      whyThisCrop: "இந்த பயிர் ஏன்?",
       crop_rotation: "பயிர் சுழற்சி பரிந்துரைகள்",
       market_price: "சந்தை விலை தகவல்",
       no_data: "தரவு இல்லை"
@@ -117,6 +118,7 @@ export default {
   ml: {
     translation: {
       appTitle: "AgriSen",
+      whyThisCrop: "ഈ വിള എന്തുകൊണ്ട്?",
       crop_rotation: "വിള ചക്ര നിർദേശങ്ങൾ",
       market_price: "വിപണി വില വിവരങ്ങൾ",
       no_data: "ഡാറ്റ ലഭ്യമല്ല"

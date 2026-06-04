@@ -1,5 +1,6 @@
 import logging
 import os
+from threading import Lock
 from typing import Any, Dict, List
 
 import joblib
@@ -24,6 +25,7 @@ class PredictionService:
     _dataset: pd.DataFrame = pd.DataFrame()
     _artifacts: Dict[str, Any] = {}
     _model_loaded: bool = False
+    _explainer_lock: Lock = Lock()
 
     @classmethod
     def _safe_response(cls) -> Dict[str, Any]:
@@ -150,12 +152,16 @@ class PredictionService:
         if cls._explainer is not None or shap is None or cls._shap_model is None:
             return
 
-        try:
-            cls._explainer = shap.TreeExplainer(cls._shap_model)
-            logger.info("SHAP explainer initialized once")
-        except Exception as exc:
-            cls._explainer = None
-            logger.exception("Failed to initialize SHAP explainer: %s", exc)
+        with cls._explainer_lock:
+            if cls._explainer is not None or shap is None or cls._shap_model is None:
+                return
+
+            try:
+                cls._explainer = shap.TreeExplainer(cls._shap_model)
+                logger.info("SHAP explainer initialized once")
+            except Exception as exc:
+                cls._explainer = None
+                logger.exception("Failed to initialize SHAP explainer: %s", exc)
 
     @classmethod
     def _build_input_dataframe(
@@ -220,8 +226,14 @@ class PredictionService:
     @classmethod
     def _build_xai_explanation(cls, X: Any, predicted_crop_code: int) -> Dict[str, str]:
         try:
-            model_for_shap = cls._shap_model if cls._shap_model is not None else cls._model
-            explainer = shap.Explainer(model_for_shap)
+            explainer = cls._explainer
+            if explainer is None:
+                cls._load_explainer_once()
+                explainer = cls._explainer
+
+            if explainer is None:
+                raise RuntimeError("SHAP explainer is unavailable")
+
             shap_values = explainer(X)
             values = np.asarray(shap_values.values[0], dtype=float).reshape(-1)
 

@@ -38,14 +38,14 @@ export function LIMEExplanationCard() {
       <CardHeader>
         <CardTitle className="text-[#14532D] flex items-center gap-2">
           <CheckCircle className="w-5 h-5 text-[#16A34A]" />
-          {t.whyThisCrop}
+          {t("whyThisCrop")}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
         <div>
           <h4 className="text-[#16A34A] mb-3 flex items-center gap-2">
             <CheckCircle className="w-4 h-4" />
-            {t.limePositive}
+            {t("limePositive")}
           </h4>
           <div className="space-y-2">
             {positiveFactors.map((factor, index) =>
@@ -62,7 +62,7 @@ export function LIMEExplanationCard() {
         <div>
           <h4 className="text-amber-600 mb-3 flex items-center gap-2">
             <AlertCircle className="w-4 h-4" />
-            {t.limeNegative}
+            {t("limeNegative")}
           </h4>
           <div className="space-y-2">
             {considerations.map((factor, index) =>

@@ -18,11 +18,13 @@ import {
   CloudRain,
   BarChart3 } from
 "lucide-react";
+import { useTranslation } from "../i18n/useTranslation";
 
 const inputStyle =
 "w-full p-4 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500";
 
 export default function AgriSenUI() {
+  const { t } = useTranslation();
   const [step, setStep] = useState("language");
   const [chatOpen, setChatOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("weather");
@@ -103,7 +105,7 @@ export default function AgriSenUI() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <select className={inputStyle}>
                   <option>Soil Type</option>
-                  <option>Alluvial Soil</option>
+                  <option>{t("soilAlluvial")}</option>
                   <option>Black Soil</option>
                   <option>Red Soil</option>
                   <option>Laterite Soil</option>
@@ -198,15 +200,15 @@ export default function AgriSenUI() {
                   <div className="flex items-center gap-3 mb-6">
                     <BarChart3 className="text-emerald-600" />
                     <h3 className="text-2xl font-bold text-emerald-700">
-                      XAI Explanation
+                      {t("whyThisCrop")}
                     </h3>
                   </div>
 
                   <div className="space-y-6">
-                    <AnimatedXai icon={FlaskConical} label="Soil Nutrient Match" text="High nitrogen compatibility improves expected yield." />
-                    <AnimatedXai icon={Sun} label="Seasonal Suitability" text="Season aligns with optimal growth cycle." />
-                    <AnimatedXai icon={CloudRain} label="Rainfall & Moisture" text="Rainfall supports irrigation needs." />
-                    <AnimatedXai icon={TrendingUp} label="Market Demand" text="Strong regional demand increases profitability." />
+                    <AnimatedXai icon={FlaskConical} label={t("soilMatch")} text={t("xai.soilDescription")} />
+                    <AnimatedXai icon={Sun} label={t("seasonalSuitability")} text={t("xai.seasonalDescription")} />
+                    <AnimatedXai icon={CloudRain} label={t("rainfallMoisture")} text={t("xai.rainfallDescription")} />
+                    <AnimatedXai icon={TrendingUp} label={t("marketDemand")} text={t("xai.marketDescription")} />
                   </div>
                 </div>
               </div>

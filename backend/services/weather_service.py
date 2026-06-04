@@ -6,8 +6,6 @@ import httpx
 load_dotenv(dotenv_path=Path(__file__).resolve().parent.parent / ".env")
 API_KEY = os.getenv("OPENWEATHER_API_KEY")
 
-print("🔑 OPENWEATHER KEY:", API_KEY)
-
 class WeatherService:
     @staticmethod
     async def get_current_weather(lat, lon):

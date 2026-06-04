@@ -8,6 +8,20 @@ router = APIRouter()
 @router.post("/predict", response_model=PredictionResponse)
 def predict_crop(request: PredictionRequest):
     try:
+        required_fields = {
+            "state": request.state,
+            "district": request.district,
+            "soil_type": request.soil_type,
+            "previous_crop": request.previous_crop,
+            "season": request.season,
+        }
+        missing_fields = [name for name, value in required_fields.items() if not str(value).strip()]
+        if missing_fields:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Missing required fields: {', '.join(missing_fields)}",
+            )
+
         print(
             "🧠 ML INPUT FEATURES:",
             {
@@ -38,5 +52,7 @@ def predict_crop(request: PredictionRequest):
             previous_crop=request.previous_crop,
             season=request.season
         )
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Prediction failed: {str(e)}")

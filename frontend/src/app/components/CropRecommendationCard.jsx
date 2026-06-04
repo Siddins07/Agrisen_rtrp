@@ -1,9 +1,9 @@
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
-import { useTranslation } from "react-i18next";
+import { useTranslation } from "../../i18n/useTranslation";
 import { getCropMeta } from "../utils/cropMeta";
 
 export function CropRecommendationCard({ rotation }) {
-  const { t } = useTranslation();
+  const { t, translateCompound, translateCropDescription } = useTranslation();
 
   const rotationData = rotation || [];
 
@@ -52,7 +52,7 @@ export function CropRecommendationCard({ rotation }) {
                   </div>
 
                   <p className="mt-2 text-sm font-medium text-gray-700">
-                    {crop}
+                    {translateCompound(crop)}
                   </p>
 
                 </div>
@@ -83,11 +83,11 @@ export function CropRecommendationCard({ rotation }) {
 
                 <div>
                   <h3 className="font-semibold text-[#14532D]">
-                    {crop}
+                    {translateCompound(crop)}
                   </h3>
 
                   <p className="text-sm text-gray-600">
-                    {meta.description}
+                    {translateCropDescription(crop)}
                   </p>
                 </div>
               </div>

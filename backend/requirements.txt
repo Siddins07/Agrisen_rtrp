@@ -8,3 +8,6 @@ joblib
 python-dotenv
 pandas>=2.0.0
 scikit-learn>=1.3.0
+sentence-transformers
+faiss-cpu
+torch

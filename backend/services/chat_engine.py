@@ -3,6 +3,7 @@ import json
 import re
 
 import httpx
+from .chatbot_rag import rag_service
 
 
 SUPPORTED_LANGUAGES = {
@@ -70,6 +71,7 @@ RESPONSE_TEMPLATES = {
         "fallback": "For {crop}, start with the current weather: temperature around {temp}°C and rainfall probability near {rain_prob}%. If the question is about a crop, soil, irrigation, fertilizer, rotation, disease, or market, I can narrow it down further.",
         "timeout": "Chat request timed out. Please retry with a shorter question.",
         "prompt": "Respond only in English.",
+        "domain_error": "I am AgriSen's agricultural assistant.\n\nPlease ask questions related to:\n• Crops\n• Soil\n• Irrigation\n• Fertilizers\n• Diseases\n• Weather\n• Market Trends\n• Farming Practices",
     },
     "hi": {
         "crop_recommendation": "{crop} इस खेत के लिए सबसे उपयुक्त है। सबसे मजबूत संकेत {top} हैं। लगभग {temp}°C तापमान और {rain_prob}% वर्षा संभावना में, 3-5 दिनों में बुवाई करें और पहले 2 हफ्तों तक नमी बनाए रखें।",
@@ -85,6 +87,7 @@ RESPONSE_TEMPLATES = {
         "fallback": "{crop} के लिए अभी के मौसम से शुरू करें: तापमान लगभग {temp}°C है और वर्षा संभावना {rain_prob}% है। अगर प्रश्न फसल, मिट्टी, सिंचाई, उर्वरक, फसल चक्र, रोग, या बाजार से जुड़ा है, तो मैं इसे और सटीक कर सकता हूँ।",
         "timeout": "चैट अनुरोध का समय समाप्त हो गया। कृपया छोटा प्रश्न पूछें।",
         "prompt": "केवल हिंदी में उत्तर दें।",
+        "domain_error": "मैं अग्रिसेन का कृषि सहायक हूँ। कृपया इनसे संबंधित प्रश्न पूछें:\n• फसलें\n• मिट्टी\n• सिंचाई\n• उर्वरक\n• बीमारियाँ\n• मौसम\n• बाज़ार के रुझान\n• खेती के तरीके",
     },
     "te": {
         "crop_recommendation": "{crop} ఈ పొలానికి మంచి సరిపోలిక. బలమైన సంకేతాలు {top}. ఉష్ణోగ్రత సుమారు {temp}°C మరియు వర్షపాతం అవకాశం {rain_prob}% ఉన్నప్పుడు, 3-5 రోజుల్లో విత్తండి మరియు మొదటి 2 వారాలు తేమను స్థిరంగా ఉంచండి.",
@@ -100,6 +103,7 @@ RESPONSE_TEMPLATES = {
         "fallback": "{crop} కోసం ప్రస్తుత వాతావరణంతో ప్రారంభించండి: ఉష్ణోగ్రత సుమారు {temp}°C మరియు వర్షపాతం అవకాశం {rain_prob}%. ప్రశ్న పంట, నేల, నీటిపారుదల, ఎరువు, పంట మార్పిడి, రోగం, లేదా మార్కెట్ గురించి అయితే, నేను దానిని ఇంకా స్పష్టంగా చెబుతాను.",
         "timeout": "చాట్ అభ్యర్థన సమయం ముగిసింది. దయచేసి చిన్న ప్రశ్న అడగండి.",
         "prompt": "తెలుగులో మాత్రమే సమాధానం ఇవ్వండి.",
+        "domain_error": "నేను అగ్రిసెన్ వ్యవసాయ సహాయకుడిని. దయచేసి వీటికి సంబంధించిన ప్రశ్నలను అడగండి:\n• పంటలు\n• నేల\n• నీటిపారుదల\n• ఎరువులు\n• వ్యాధులు\n• వాతావరణం\n• మార్కెట్ ధోరణులు\n• వ్యవసాయ పద్ధతులు",
     },
     "ta": {
         "crop_recommendation": "{crop} இந்த வயலுக்கு சிறந்த தேர்வு. வலுவான சைகைகள் {top}. வெப்பநிலை சுமார் {temp}°C மற்றும் மழை வாய்ப்பு {rain_prob}% இருக்கும் போது, 3-5 நாட்களில் விதைத்து முதல் 2 வாரங்கள் ஈரப்பதத்தை நிலையாக வைத்திருங்கள்.",
@@ -115,6 +119,7 @@ RESPONSE_TEMPLATES = {
         "fallback": "{crop} க்கு தற்போதைய வானிலையுடன் தொடங்குங்கள்: வெப்பநிலை சுமார் {temp}°C, மழை வாய்ப்பு {rain_prob}%. கேள்வி பயிர், மண், பாசனம், உரம், பயிர் சுழற்சி, நோய், அல்லது சந்தை பற்றியது என்றால், அதை மேலும் தெளிவாக சொல்லலாம்.",
         "timeout": "அரட்டை கோரிக்கை காலாவதியானது. தயவுசெய்து சிறிய கேள்வி கேளுங்கள்.",
         "prompt": "தமிழில் மட்டும் பதிலளிக்கவும்.",
+        "domain_error": "நான் அக்ரிசென் விவசாய உதவியாளர். தயவுசெய்து இவை தொடர்பான கேள்விகளைக் கேளுங்கள்:\n• பயிர்கள்\n• மண்\n• நீர்ப்பாசனம்\n• உரங்கள்\n• நோய்கள்\n• வானிலை\n• சந்தை போக்குகள்\n• விவசாய முறைகள்",
     },
     "kn": {
         "crop_recommendation": "{crop} ಈ ಹೊಲಕ್ಕೆ ಉತ್ತಮ ಹೊಂದಾಣಿಕೆ. ಬಲವಾದ ಸಂಕೇತಗಳು {top}. ತಾಪಮಾನ ಸುಮಾರು {temp}°C ಮತ್ತು ಮಳೆ ಸಾಧ್ಯತೆ {rain_prob}% ಇರುವಾಗ, 3-5 ದಿನಗಳಲ್ಲಿ ಬಿತ್ತನೆ ಮಾಡಿ ಮತ್ತು ಮೊದಲ 2 ವಾರಗಳು ತೇವಾಂಶವನ್ನು ಸ್ಥಿರವಾಗಿಡಿ.",
@@ -130,6 +135,7 @@ RESPONSE_TEMPLATES = {
         "fallback": "{crop} ಗಾಗಿ ಇಂದಿನ ಹವಾಮಾನದಿಂದ ಆರಂಭಿಸಿ: ತಾಪಮಾನ ಸುಮಾರು {temp}°C ಮತ್ತು ಮಳೆ ಸಾಧ್ಯತೆ {rain_prob}%. ಪ್ರಶ್ನೆ ಬೆಳೆ, ಮಣ್ಣು, ನೀರಾವರಿ, ಗೊಬ್ಬರ, ಬೆಳೆ ಚಕ್ರ, ರೋಗ, ಅಥವಾ ಮಾರುಕಟ್ಟೆ ಬಗ್ಗೆ ಇದ್ದರೆ, ಅದನ್ನು ಇನ್ನಷ್ಟು ಸ್ಪಷ್ಟಪಡಿಸಬಹುದು.",
         "timeout": "ಚಾಟ್ ವಿನಂತಿ ಸಮಯ ಮೀರಿದೆ. ದಯವಿಟ್ಟು ಚಿಕ್ಕ ಪ್ರಶ್ನೆ ಕೇಳಿ.",
         "prompt": "ಕನ್ನಡದಲ್ಲೇ ಉತ್ತರಿಸಿ.",
+        "domain_error": "ನಾನು ಅಗ್ರಿಸೆನ್ ಕೃಷಿ ಸಹಾಯಕ. ದಯವಿಟ್ಟು ಇವುಗಳಿಗೆ ಸಂಬಂಧಿಸಿದ ಪ್ರಶ್ನೆಗಳನ್ನು ಕೇಳಿ:\n• ಬೆಳೆಗಳು\n• ಮಣ್ಣು\n• ನೀರಾವರಿ\n• ರಸಗೊಬ್ಬರಗಳು\n• ರೋಗಗಳು\n• ಹವಾಮಾನ\n• ಮಾರುಕಟ್ಟೆ ಪ್ರವೃತ್ತಿಗಳು\n• ಕೃಷಿ ಪದ್ಧತಿಗಳು",
     },
     "ml": {
         "crop_recommendation": "{crop} ഈ വയലിന് ഏറ്റവും നല്ല പൊരുത്തം. ശക്തമായ സൂചനകൾ {top}. താപനില ഏകദേശം {temp}°C ഉം മഴയുടെ സാധ്യത {rain_prob}% ഉം ആയാൽ, 3-5 ദിവസത്തിനകം വിതച്ച് ആദ്യ 2 ആഴ്ച ഈർപ്പം സ്ഥിരമായി നിലനിർത്തുക.",
@@ -145,6 +151,7 @@ RESPONSE_TEMPLATES = {
         "fallback": "{crop} ന് ഇപ്പോഴത്തെ കാലാവസ്ഥയിൽ തുടങ്ങുക: താപനില ഏകദേശം {temp}°C, മഴ സാധ്യത {rain_prob}%. ചോദ്യം വിള, മണ്ണ്, ജലസേചനം, വളം, വിളചക്രം, രോഗം, അല്ലെങ്കിൽ വിപണി സംബന്ധിച്ചതാണെങ്കിൽ, അത് കൂടുതൽ വ്യക്തമാക്കാം.",
         "timeout": "ചാറ്റ് അഭ്യർത്ഥന സമയാവധി കഴിഞ്ഞു. ദയവായി ചെറിയ ചോദ്യം ചോദിക്കുക.",
         "prompt": "മലയാളത്തിൽ മാത്രം മറുപടി നൽകുക.",
+        "domain_error": "ഞാൻ അഗ്രിസെന്റെ കാർഷിക സഹായിയാണ്. ദയവായി ഇവയുമായി ബന്ധപ്പെട്ട ചോദ്യങ്ങൾ ചോദിക്കുക:\n• വിളകൾ\n• മണ്ണ്\n• ജലസേചനം\n• വളങ്ങൾ\n• രോഗങ്ങൾ\n• കാലാവസ്ഥ\n• വിപണി പ്രവണതകൾ\n• കൃഷി രീതികൾ",
     },
 }
 
@@ -160,16 +167,16 @@ def get_language_templates(language: str | None) -> dict:
 
 INTENT_KEYWORDS = {
     "en": {
-        "irrigation": ["irrigation advice", "need irrigation", "water advice", "watering schedule", "how much water"],
-        "market_price": ["market price trends", "market price", "market trends", "price trend", "mandi price"],
-        "crop_rotation": ["crop rotation ideas", "crop rotation", "rotation ideas", "rotation advice", "rotation plan"],
-        "intercropping": ["intercropping", "intercropping suggestions", "mixed cropping", "companion crop"],
-        "fertilizer": ["fertilizer for rice", "fertilizer", "fertilizer advice", "npk", "urea"],
+        "irrigation": ["irrigate", "irrigation advice", "need irrigation", "water advice", "watering schedule", "how much water"],
+        "market_price": ["mandi", "market price trends", "market price", "market trends", "price trend", "mandi price"],
+        "crop_rotation": ["rotation", "crop rotation ideas", "crop rotation", "rotation ideas", "rotation advice", "rotation plan"],
+        "intercropping": ["intercrop", "intercropping", "intercropping suggestions", "mixed cropping", "companion crop"],
+        "fertilizer": ["fertilize", "fertilizer for rice", "fertilizer", "fertilizer advice", "npk", "urea"],
         "weather": ["weather", "weekly weather forecast", "forecast", "rain", "temperature"],
-        "disease": ["disease", "pest", "yellow leaves", "leaf spots", "blight", "wilt"],
-        "low_rainfall_crops": ["low rainfall crops", "drought resistant crops", "dryland crops", "less water crops"],
-        "high_profit_crops": ["high profit crops", "profitable crops", "best profit crops", "high income crops"],
-        "crop_recommendation": ["why this crop", "which crop", "best crop", "recommend crop", "suitable crop"],
+        "disease": ["pest", "disease", "pest", "yellow leaves", "leaf spots", "blight", "wilt"],
+        "low_rainfall_crops": ["low rainfall", "low rainfall crops", "drought resistant crops", "dryland crops", "less water crops"],
+        "high_profit_crops": ["profit", "high profit crops", "profitable crops", "best profit crops", "high income crops"],
+        "crop_recommendation": ["recommend", "why this crop", "which crop", "best crop", "recommend crop", "suitable crop"],
     },
     "hi": {
         "irrigation": ["सिंचाई सलाह", "सिंचाई", "पानी", "पानी कब दें"],
@@ -364,6 +371,15 @@ class ChatEngine:
         if any(word in msg for word in ["recommend", "suggest", "suitable", "best crop"]):
             return "crop_recommendation", ["recommend/suggest/suitable/best crop"]
 
+        # Level 3: Non-Agri Detection (Simple heuristic for demo, LLM will refine)
+        agri_root_keywords = [
+            "crop", "soil", "water", "farm", "market", "price", "disease", "pest", 
+            "fertilizer", "weather", "rain", "yield", "seed", "irrigate", "plant", 
+            "sow", "harvest", "rice", "wheat", "maize", "cotton", "mandi", "profit"
+        ]
+        if not any(k in msg for k in agri_root_keywords) and len(msg.split()) > 3:
+             return "non_agriculture", []
+
         return "unknown", matched
 
     @staticmethod
@@ -402,14 +418,17 @@ class ChatEngine:
         serialized_prediction = json.dumps(context.get("prediction", {}), ensure_ascii=False)
         serialized_forecast = json.dumps(context.get("forecast", {}), ensure_ascii=False)
 
+        rag_context = rag_service.get_context_string(message)
+
         return (
             "You are AgriSen's agricultural assistant. "
             f"Respond only in {language_name}. "
             f"Answer the intent '{intent}' directly and avoid generic crop-weather fallback text. "
-            "Use the supplied context to give a practical farmer-facing response. "
-            f"Crop: {context.get('crop', '')}. State: {context.get('state', '')}. District: {context.get('district', '')}. "
+            "Use the supplied context and agricultural knowledge to give a practical farmer-facing response. "
+            f"Crop Context: {context.get('crop', '')}. State: {context.get('state', '')}. District: {context.get('district', '')}. "
             f"Weather: {serialized_weather}. Market data: {serialized_market}. Irrigation data: {serialized_irrigation}. "
             f"Fertilizer data: {serialized_fertilizer}. Forecast: {serialized_forecast}. Prediction: {serialized_prediction}. "
+            f"\n{rag_context}\n"
             f"User message: {message}. "
             "Be concise, specific, and context-aware."
         )
@@ -575,33 +594,13 @@ class ChatEngine:
 
     @classmethod
     async def _dispatch_intent_response(cls, intent: str, crop: str, weather: dict, prediction: dict, message: str, language: str, context_payload: dict):
-        if intent in {"low_rainfall_crops", "high_profit_crops", "intercropping", "weather"}:
-            return await cls._fallback_response(message, intent, crop, weather, prediction, language, context_payload)
+        # Level 3: Non-Agriculture
+        if intent == "non_agriculture":
+            return get_language_templates(language).get("domain_error", get_language_templates("en")["domain_error"])
 
-        if intent == "crop_recommendation":
-            return cls._rule_based_response("crop_recommendation", crop, weather, prediction, message, language)
-
-        if intent == "crop_rotation":
-            return cls._rule_based_response("crop_rotation", crop, weather, prediction, message, language)
-
-        if intent in {"irrigation", "irrigation_advice"}:
-            return cls._rule_based_response("irrigation_advice", crop, weather, prediction, message, language)
-
-        if intent in {"fertilizer", "fertilizer_advice"}:
-            return cls._rule_based_response("fertilizer_advice", crop, weather, prediction, message, language)
-
-        if intent == "soil_improvement":
-            return cls._rule_based_response("soil_improvement", crop, weather, prediction, message, language)
-
-        if intent in {"disease", "disease_diagnosis"}:
-            return cls._rule_based_response("disease_diagnosis", crop, weather, prediction, message, language)
-
-        if intent in {"market_price", "market_trends"}:
-            return cls._rule_based_response("market_trends", crop, weather, prediction, message, language)
-
-        if intent == "general_farming":
-            return cls._rule_based_response("general_farming", crop, weather, prediction, message, language)
-
+        # Level 1 & 2: Agriculture (Crop-specific or General)
+        # All of these will now go through _fallback_response which uses RAG + Llama 3
+        # These are categorized by intent but handled by the same robust generation pipeline
         return await cls._fallback_response(message, intent, crop, weather, prediction, language, context_payload)
 
     @staticmethod

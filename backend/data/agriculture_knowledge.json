@@ -1,0 +1,49 @@
+{
+  "crop_information": [
+    {
+      "crop": "Rice",
+      "fertilizer": "Nitrogen: 150 kg/ha, Phosphorus: 50 kg/ha, Potassium: 50 kg/ha. Apply in 3 split doses.",
+      "irrigation": "Maintains 2.5 cm water level. Drip irrigation can save 30-40% water.",
+      "diseases": "Blast, Bacterial Leaf Blight, Sheath Blight. Use proper fungicides and resistant varieties.",
+      "rotation": "Rotate with legumes like chickpea or moong bean to restore nitrogen."
+    },
+    {
+      "crop": "Wheat",
+      "fertilizer": "120:60:40 NPK kg/ha. Top dress nitrogen at crown root initiation.",
+      "irrigation": "Need 4-6 irrigations at critical stages like CRI and flowering.",
+      "diseases": "Rust, Loose Smut, Karnal Bunt. Use treated seeds.",
+      "rotation": "Rotate with cotton or soybean."
+    },
+    {
+      "crop": "Maize",
+      "fertilizer": "120:60:40 NPK kg/ha. Add zinc sulphate for better yield.",
+      "irrigation": "Moderate water requirement. Sensitive to waterlogging.",
+      "diseases": "Leaf Spot, Downy Mildew. Ensure good drainage.",
+      "rotation": "Pairs well with mustard or potato."
+    }
+  ],
+  "farming_practices": [
+    {
+      "topic": "Soil Health",
+      "content": "Regularly test soil pH and nutrients. Add organic matter like FYM or Vermicompost. Use green manuring like Dhaincha."
+    },
+    {
+      "topic": "Organic Farming",
+      "content": "Use bio-fertilizers (Azotobacter, Rhizobium) and bio-pesticides (Neem oil, Beauveria). Practice multi-cropping."
+    },
+    {
+      "topic": "Crop Rotation",
+      "content": "Deep rooted crops should be followed by shallow rooted crops. Legumes should be included to improve nitrogen."
+    },
+    {
+      "topic": "Pest Management",
+      "content": "Integrated Pest Management (IPM) combines biological, cultural, and chemical controls. Use pheromone traps."
+    }
+  ],
+  "market_insights": [
+    {
+      "topic": "Market Trends",
+      "content": "Monitor AGMARKNET for daily price trends. Sell when demand is high and supply is low. Consider post-harvest storage."
+    }
+  ]
+}
